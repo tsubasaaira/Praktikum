@@ -1,0 +1,7 @@
+name = "rph-smart-practicum"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+
+# Enable this binding in Cloudflare Pages > Settings > Functions > Bindings if using Cloudflare Workers AI.
+[ai]
+binding = "AI"
