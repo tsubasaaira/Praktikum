@@ -38,7 +38,8 @@ export async function exportRphWord(r: Rph) {
     children.push(heading('13. Sistem Bahasa'), ...list(r.languageSystem));
     children.push(heading('14. Pengisian Kurikulum (Elemen Merentas Kurikulum)'), ...list(r.curriculum));
     children.push(heading('15. Strategi Pengajaran dan Pembelajaran (Kepelbagaian Kaedah dan Teknik)'), ...list(r.strategies));
-    children.push(heading('16. Bahan Bantu Mengajar'), table(['Bil.', 'Perkara', 'Kuantiti'], r.aids.map((a, i) => [String(i + 1), a.item, a.quantity])));
+    const enteredAids = r.aids.filter(a => a.item.trim() || a.quantity.trim());
+    children.push(heading('16. Bahan Bantu Mengajar'), table(['Bil.', 'Perkara', 'Kuantiti'], enteredAids.length ? enteredAids.map((a, i) => [String(i + 1), a.item, a.quantity]) : [['-', 'Tidak dinyatakan', '-']]));
     children.push(heading('17. Pengetahuan Sedia Ada'), ...list(r.priorKnowledge));
     children.push(heading('18. Jadual Langkah PdP'), table(['Langkah/Masa', 'Isi Pelajaran', 'Aktiviti PdP', 'Catatan'], r.steps.map(s => [`${s.phase}\n${s.time}`, s.content, s.activity, s.notes])));
   } else {

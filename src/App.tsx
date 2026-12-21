@@ -1,23 +1,33 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Activity, AlertCircle, ArrowDownToLine, ArrowRight, Bell, BookOpen, CalendarDays, Check,
+  Activity, AlertCircle, ArrowDownToLine, ArrowRight, Bell, BookOpen, CalendarDays, CalendarCheck, Check,
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cloud, FilePlus2,
   FileText, GraduationCap, Heart, LayoutDashboard, LogIn, LogOut, Menu, MessageCircle,
   NotebookPen, Palette, Plus, Search, Settings, Sparkles, Target, Trash2, Upload, Users,
-  WandSparkles, X, Zap,
+  WandSparkles, X, Zap, Armchair, ImagePlus, Save, GripVertical,
 } from 'lucide-react';
-import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
+import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut, type User, isFirebaseConfigComplete, readFirebaseConfig, FIREBASE_CONFIG_KEY, type FirebaseWebConfig, auth, firebaseReady, loadCloudData, saveCloudData } from './lib/firebase';
 import mammoth from 'mammoth';
 import * as pdfjs from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { auth, firebaseReady, loadCloudData, saveCloudData } from './lib/firebase';
-import { askAI, getAiStatus } from './lib/ai';
+import { askAI, getAiStatus, readGeminiApiKey, readGeminiModel, saveGeminiSettings, testGeminiConnection, DEFAULT_GEMINI_MODEL } from './lib/ai';
 import { exportJournalWord, exportKokoWord, exportPbdCsv, exportRphWord } from './lib/export';
 import { emptyData, type AppData, type CalendarEvent, type Journal, type Koko, type PbdAssessment, type PbdClass, type Rph, type Step, type Subject, type TemplateGuide } from './lib/types';
 
 (pdfjs as any).GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-const STORAGE_KEY = 'rph-smart-elegant-v1';
+const storageKey = (uid?: string) => `rph-smart-elegant-v1:${readFirebaseConfig().projectId || 'local'}:${uid || 'guest'}`;
+const attendanceStorageKey = (uid?: string) => `rph-smart-attendance-v1:${readFirebaseConfig().projectId || 'local'}:${uid || 'guest'}`;
+type AvatarTheme = 'chibi' | 'storybook' | 'clay' | 'anime';
+type AttendanceSession = { id: string; classId: string; className: string; subject: string; date: string; presentIds: string[]; absentIds: string[]; updatedAt: string };
+type SeatingPlan = { order: string[]; background?: string; theme: AvatarTheme };
+type AttendanceData = { sessions: AttendanceSession[]; plans: Record<string, SeatingPlan> };
+const emptyAttendance: AttendanceData = { sessions: [], plans: {} };
+const readAttendance = (uid?: string): AttendanceData => {
+  try { const raw = JSON.parse(localStorage.getItem(attendanceStorageKey(uid)) || '{}'); return { sessions: Array.isArray(raw.sessions) ? raw.sessions : [], plans: raw.plans && typeof raw.plans === 'object' ? raw.plans : {} }; }
+  catch { return emptyAttendance; }
+};
+
 const BUILTIN_TEMPLATES: TemplateGuide[] = [
   { id: 'builtin-bm', name: 'Template RPH Bahasa Melayu (Bernombor)', category: 'akademik', orientation: 'portrait', sections: ['1. Mata Pelajaran','2. Tahun','3. Bilangan Murid','4. Tarikh','5. Hari','6. Masa','7. Tema','8. Tajuk','9. Kemahiran Fokus','10. Standard Kandungan','11. Standard Pembelajaran','12. Objektif Pembelajaran','13. Sistem Bahasa','14. Pengisian Kurikulum (EMK)','15. Strategi Pengajaran dan Pembelajaran','16. Bahan Bantu Mengajar','17. Pengetahuan Sedia Ada','18. Jadual Langkah PdP'], tables: ['Bahan Bantu Mengajar: Bil. | Perkara | Kuantiti','Jadual Langkah PdP: Langkah/Masa | Isi Pelajaran | Aktiviti PdP | Catatan'], instructions: 'Maklumat am menggunakan pernomboran, bukan jadual. BBM dan Jadual Langkah PdP menggunakan jadual.' },
   { id: 'builtin-psv', name: 'Template RPH Pendidikan Seni Visual (Landskap)', category: 'akademik', orientation: 'landscape', sections: ['Mata Pelajaran, Tarikh (Hari) & Masa, Kelas, Bilangan Murid','Bidang, Aktiviti, Unit, Tajuk','Standard Kandungan','Standard Pembelajaran','Objektif Pembelajaran','Langkah/Masa, Ilustrasi, Cadangan Pelaksanaan PdP, Catatan','Refleksi','Kekuatan','Kelemahan','Cadangan Penambahbaikan','Ulasan Guru Pembimbing / Pensyarah Penyelia'], tables: ['Maklumat asas berpasangan dalam jadual','Jadual PdP empat lajur: Langkah/Masa | Ilustrasi | Cadangan Pelaksanaan PdP | Catatan'], instructions: 'Dokumen landskap. Kekalkan jadual maklumat berpasangan dan jadual PdP empat lajur.' },
@@ -58,8 +68,8 @@ const newKoko = (): Koko => ({
   ], reflection: '', supervisor: '', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
 });
 const newJournal = (): Journal => ({ id: makeId(), week: '', date: today(), title: '', issue: '', analysis: '', literature: '', solution: '', duration: '', followUp: '', followUpDate: '', effectiveness: '', conclusion: '', references: '', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
-const readLocal = (): AppData => {
-  try { const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); return { ...emptyData, ...saved, templates: Array.isArray(saved.templates) ? saved.templates : BUILTIN_TEMPLATES }; }
+const readLocal = (uid?: string): AppData => {
+  try { const saved = JSON.parse(localStorage.getItem(storageKey(uid)) || '{}'); return { ...emptyData, ...saved, templates: Array.isArray(saved.templates) ? saved.templates : BUILTIN_TEMPLATES }; }
   catch { return { ...emptyData, templates: BUILTIN_TEMPLATES }; }
 };
 
@@ -70,6 +80,7 @@ const navItems = [
   { id: 'journal', label: 'Jurnal', icon: NotebookPen, tone: 'pink' },
   { id: 'pbd', label: 'Rekod PBD', icon: ClipboardList, tone: 'mint' },
   { id: 'calendar', label: 'Kalendar', icon: CalendarDays, tone: 'yellow' },
+  { id: 'attendance', label: 'Kehadiran Murid', icon: CalendarCheck, tone: 'purple' },
 ];
 const categoryColors: Record<string, string> = { 'Pengajaran': 'blue', 'Aktiviti Sekolah': 'peach', 'Kokurikulum': 'pink', 'Mesyuarat': 'purple', 'Peribadi': 'mint', 'Lain-lain': 'yellow' };
 
@@ -83,7 +94,17 @@ function Empty({ title, text }: { title: string; text: string }) { return <div c
 
 export default function App() {
   const [data, setData] = useState<AppData>(readLocal);
-  const [page, setPage] = useState('dashboard');
+  const [attendanceData, setAttendanceData] = useState<AttendanceData>(() => readAttendance());
+  const [attendanceClassId, setAttendanceClassId] = useState('');
+  const [attendanceSubject, setAttendanceSubject] = useState('Bahasa Melayu');
+  const [attendanceDate, setAttendanceDate] = useState(today());
+  const [attendanceTheme, setAttendanceTheme] = useState<AvatarTheme>('chibi');
+  const [attendancePresentIds, setAttendancePresentIds] = useState<string[]>([]);
+  const [seatOrder, setSeatOrder] = useState<string[]>([]);
+  const [seatEditorOpen, setSeatEditorOpen] = useState(false);
+  const [dragStudentId, setDragStudentId] = useState('');
+  const [seatBackground, setSeatBackground] = useState('');
+  const [page, setPage] = useState(() => firebaseReady && Boolean(readGeminiApiKey()) ? 'dashboard' : 'settings');
   const [subject, setSubject] = useState<Subject>('Bahasa Melayu');
   const [rph, setRph] = useState<Rph>(newRph());
   const [koko, setKoko] = useState<Koko>(newKoko());
@@ -98,7 +119,13 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [aiStatus, setAiStatus] = useState({ gemini: false, groq: false, cloudflare: false });
+  const [aiStatus, setAiStatus] = useState({ gemini: Boolean(readGeminiApiKey()) });
+  const [firebaseConfig, setFirebaseConfig] = useState<FirebaseWebConfig>(readFirebaseConfig);
+  const [firebaseConfigured, setFirebaseConfigured] = useState(firebaseReady);
+  const [geminiApiKey, setGeminiApiKey] = useState(readGeminiApiKey);
+  const [geminiModel, setGeminiModel] = useState(readGeminiModel);
+  const [testingFirebase, setTestingFirebase] = useState(false);
+  const [testingGemini, setTestingGemini] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [email, setEmail] = useState('');
@@ -118,36 +145,71 @@ export default function App() {
   const [newStudentNames, setNewStudentNames] = useState('');
   const [newAssessmentTitle, setNewAssessmentTitle] = useState('');
   const [newAssessmentSp, setNewAssessmentSp] = useState('');
+  const attendanceClass = data.classes.find(c => c.id === attendanceClassId) || data.classes[0];
+  const attendanceKey = attendanceClass ? `${attendanceClass.id}|${attendanceSubject}|${attendanceDate}` : '';
+  const attendancePresentCount = attendanceClass ? attendancePresentIds.filter(id => attendanceClass.students.some(s => s.id === id)).length : 0;
+  const attendanceTotal = attendanceClass?.students.length || 0;
+  const attendancePercent = attendanceTotal ? Math.round(attendancePresentCount / attendanceTotal * 1000) / 10 : 0;
 
   const activeClass = data.classes.find(c => c.id === selectedClass) || data.classes[0];
   const activeAssessment = activeClass?.assessments.find(a => a.id === selectedAssessment) || activeClass?.assessments[0];
-  const pageTitle = navItems.find(n => n.id === page)?.label || 'Tetapan';
+  const pageTitle = navItems.find(n => n.id === page)?.label || (page==='templates'?'Template & Analisis AI':'Tetapan');
   const sortedEvents = useMemo(() => [...data.events].sort((a, b) => a.date.localeCompare(b.date)), [data.events]);
   const filteredRph = useMemo(() => data.rph.filter(x => `${x.subject} ${x.topic} ${x.year}`.toLowerCase().includes(search.toLowerCase())), [data.rph, search]);
 
   const commit = (next: AppData) => {
     setData(next);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(storageKey(user?.uid), JSON.stringify(next));
     if (user) saveCloudData(user.uid, next).catch(() => setNotice('Data disimpan pada laptop, tetapi penyegerakan Firebase gagal. Semak sambungan dan Firestore Rules.'));
   };
 
   useEffect(() => { getAiStatus().then(setAiStatus); }, []);
   useEffect(() => {
-    if (!auth) return;
+    if (!firebaseConfigured || !auth) return;
     return onAuthStateChanged(auth, async current => {
       setUser(current);
       if (current) {
         try {
           const cloud = await loadCloudData(current.uid);
-          if (cloud) { const next = { ...emptyData, ...cloud } as AppData; setData(next); localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } else { await saveCloudData(current.uid, readLocal()); }
-        } catch { setNotice('Tidak dapat memuatkan data Firebase. Data setempat masih tersedia.'); }
+          if (cloud) {
+            const next = { ...emptyData, ...cloud } as AppData;
+            setData(next);
+            localStorage.setItem(storageKey(current.uid), JSON.stringify(next));
+          } else {
+            const accountData = readLocal(current.uid);
+            setData(accountData);
+            await saveCloudData(current.uid, accountData);
+            setNotice('Akaun Firebase baharu disediakan. Data tetamu browser tidak dicampurkan; gunakan Backup/Pulihkan jika mahu memindahkan data lama.');
+          }
+        } catch { setNotice('Tidak dapat memuatkan data Firebase. Data setempat akaun ini masih tersedia.'); }
+      } else {
+        setData(readLocal());
       }
     });
-  }, []);
+  }, [firebaseConfigured]);
   useEffect(() => { if (notice) { const timer = window.setTimeout(() => setNotice(''), 4200); return () => clearTimeout(timer); } }, [notice]);
   useEffect(() => { if (!selectedClass && data.classes[0]) setSelectedClass(data.classes[0].id); }, [data.classes, selectedClass]);
+  useEffect(() => {
+    const current = readAttendance(user?.uid); setAttendanceData(current);
+    const klass = data.classes.find(c => c.id === attendanceClassId) || data.classes[0];
+    if (klass) {
+      const session = current.sessions.find(x => x.classId === klass.id && x.subject === attendanceSubject && x.date === attendanceDate);
+      setAttendancePresentIds(session ? session.presentIds : klass.students.map(s => s.id));
+      const plan = current.plans[klass.id]; setAttendanceTheme(plan?.theme || 'chibi'); setSeatBackground(plan?.background || '');
+      const order = plan?.order || []; setSeatOrder([...order.filter(id => klass.students.some(s => s.id === id)), ...klass.students.map(s => s.id).filter(id => !order.includes(id))]);
+    }
+  }, [user?.uid]);
+  useEffect(() => {
+    if (!attendanceClass) { setAttendancePresentIds([]); setSeatOrder([]); return; }
+    const session = attendanceData.sessions.find(x => x.classId === attendanceClass.id && x.subject === attendanceSubject && x.date === attendanceDate);
+    setAttendancePresentIds(session ? session.presentIds : attendanceClass.students.map(s => s.id));
+    const plan = attendanceData.plans[attendanceClass.id]; setAttendanceTheme(plan?.theme || 'chibi'); setSeatBackground(plan?.background || '');
+    const order = plan?.order || []; setSeatOrder([...order.filter(id => attendanceClass.students.some(s => s.id === id)), ...attendanceClass.students.map(s => s.id).filter(id => !order.includes(id))]);
+  }, [attendanceClassId, attendanceSubject, attendanceDate, attendanceClass?.id, attendanceClass?.students.map(s => s.id).join('|')]);
+
   useEffect(() => { if (activeClass && !selectedAssessment && activeClass.assessments[0]) setSelectedAssessment(activeClass.assessments[0].id); }, [activeClass, selectedAssessment]);
 
+  const commitAttendance = (next: AttendanceData) => { setAttendanceData(next); localStorage.setItem(attendanceStorageKey(user?.uid), JSON.stringify(next)); };
   const go = (id: string) => { setPage(id); setMobileNav(false); setSearch(''); };
   const updateRph = (key: keyof Rph, value: any) => setRph(prev => ({ ...prev, [key]: value, updatedAt: new Date().toISOString() }));
   const updateKoko = (key: keyof Koko, value: any) => setKoko(prev => ({ ...prev, [key]: value, updatedAt: new Date().toISOString() }));
@@ -174,10 +236,22 @@ export default function App() {
   };
 
   const runRphAi = async (fillOnlyEmpty = false) => {
-    if (!rph.standardLearning.trim() || !rph.objectives.trim()) { setNotice('Masukkan SP dan objektif pembelajaran sebelum meminta AI mencadangkan aktiviti.'); return; }
+    if (!rph.topic.trim() || !rph.standardLearning.trim()) {
+      setNotice('Masukkan sekurang-kurangnya Tajuk dan Standard Pembelajaran. Objektif boleh dibiarkan kosong kerana AI boleh menjana objektif.');
+      return;
+    }
     setBusy(true);
     try {
-      const result: any = await askAI(fillOnlyEmpty ? 'suggest-activities' : 'generate-rph', { subject: rph.subject, year: rph.year, topic: rph.topic, standardContent: rph.standardContent, standardLearning: rph.standardLearning, objectives: rph.objectives, duration: `${rph.startTime} – ${rph.endTime}`, steps: rph.steps, fillOnlyEmpty, templateGuide: data.templates.find(t => t.id === selectedTemplateId) || null });
+      const enteredAids = rph.aids.filter(a => a.item.trim() || a.quantity.trim());
+      const result: any = await askAI(fillOnlyEmpty ? 'suggest-activities' : 'generate-rph', {
+        subject: rph.subject, year: rph.year, className: rph.className, pupils: rph.pupils,
+        theme: rph.theme, topic: rph.topic, focus: rph.focus, field: rph.field, unit: rph.unit, activity: rph.activity,
+        standardContent: rph.standardContent, standardLearning: rph.standardLearning, objectives: rph.objectives,
+        languageSystem: rph.languageSystem, curriculum: rph.curriculum, strategies: rph.strategies, priorKnowledge: rph.priorKnowledge,
+        aids: enteredAids, aidsProvided: enteredAids.length > 0,
+        duration: `${rph.startTime} – ${rph.endTime}`, steps: rph.steps, fillOnlyEmpty,
+        templateGuide: data.templates.find(t => t.id === selectedTemplateId) || null,
+      });
       setRph(prev => {
         const generated = Array.isArray(result.steps) ? result.steps as Step[] : [];
         const mergedSteps = fillOnlyEmpty
@@ -187,10 +261,19 @@ export default function App() {
               return { ...step, content: step.content || suggestion.content || '', activity: step.activity || suggestion.activity || '', notes: step.notes || suggestion.notes || '', illustration: step.illustration || suggestion.illustration || '' };
             })
           : (generated.length ? generated : prev.steps);
-        return { ...prev, objectives: result.objectives || prev.objectives, steps: mergedSteps, languageSystem: result.languageSystem || prev.languageSystem, curriculum: result.curriculum || prev.curriculum, strategies: result.strategies || prev.strategies, priorKnowledge: result.priorKnowledge || prev.priorKnowledge };
+        const keepOrReplace = (current: string, suggested?: string) => fillOnlyEmpty ? (current || suggested || '') : (suggested || current);
+        return {
+          ...prev,
+          objectives: keepOrReplace(prev.objectives, result.objectives),
+          steps: mergedSteps,
+          languageSystem: keepOrReplace(prev.languageSystem, result.languageSystem),
+          curriculum: keepOrReplace(prev.curriculum, result.curriculum),
+          strategies: keepOrReplace(prev.strategies, result.strategies),
+          priorKnowledge: keepOrReplace(prev.priorKnowledge, result.priorKnowledge),
+        };
       });
-      setNotice('Cadangan AI berjaya dijana. Semak dan ubah suai sebelum simpan.');
-    } catch (e) { setNotice(e instanceof Error ? e.message : 'AI tidak dapat menjana aktiviti.'); }
+      setNotice(fillOnlyEmpty ? 'AI melengkapkan ruang kosong tanpa menggantikan maklumat yang telah diisi.' : 'Objektif, maklumat pedagogi dan aktiviti PdP berjaya dijana. Semak sebelum simpan.');
+    } catch (e) { setNotice(e instanceof Error ? e.message : 'AI tidak dapat menjana RPH.'); }
     finally { setBusy(false); }
   };
   const runKokoAi = async () => {
@@ -273,20 +356,106 @@ export default function App() {
     const nextClasses = data.classes.map(c => c.id === activeClass.id ? { ...c, assessments: c.assessments.map(a => a.id === activeAssessment.id ? { ...a, records: { ...a.records, [studentId]: a.records[studentId] === tp ? null : tp } } : a), updatedAt: new Date().toISOString() } : c);
     commit({ ...data, classes: nextClasses });
   };
+  const deletePbdClass = (classId: string) => {
+    const target = data.classes.find(c => c.id === classId); if (!target) return;
+    if (!window.confirm(`Padam kelas "${target.name}"? Semua nama murid, rekod TP dan SP kelas ini akan dipadam daripada akaun anda. Rekod kehadiran dan susunan meja kelas ini turut dipadam daripada browser. Tindakan ini tidak boleh dibuat asal.`)) return;
+    commit({ ...data, classes: data.classes.filter(c => c.id !== classId) });
+    commitAttendance({ sessions: attendanceData.sessions.filter(s => s.classId !== classId), plans: Object.fromEntries(Object.entries(attendanceData.plans).filter(([id]) => id !== classId)) });
+    if (selectedClass === classId) { const nextClass = data.classes.find(c => c.id !== classId); setSelectedClass(nextClass?.id || ''); setSelectedAssessment(''); }
+    if (attendanceClassId === classId) setAttendanceClassId(data.classes.find(c => c.id !== classId)?.id || '');
+    setNotice(`Kelas ${target.name} dan data berkaitannya telah dipadam.`);
+  };
+  const deleteAssessment = (assessmentId: string) => {
+    if (!activeClass) return; const target = activeClass.assessments.find(a => a.id === assessmentId); if (!target) return;
+    if (!window.confirm(`Padam rekod pentaksiran "${target.sp} – ${target.title}" untuk kelas ${activeClass.name}?`)) return;
+    commit({ ...data, classes: data.classes.map(c => c.id === activeClass.id ? { ...c, assessments: c.assessments.filter(a => a.id !== assessmentId), updatedAt: new Date().toISOString() } : c) });
+    setSelectedAssessment(''); setNotice('Rekod SP / tajuk pentaksiran dipadam. Rekod SP lain tidak berubah.');
+  };
+  const clearTpRecord = (studentId: string) => {
+    if (!activeClass || !activeAssessment) return;
+    const student = activeClass.students.find(s => s.id === studentId); const currentTp = activeAssessment.records[studentId];
+    if (!student || currentTp == null) return;
+    if (!window.confirm(`Kosongkan rekod TP${currentTp} bagi ${student.name} untuk ${activeAssessment.sp} – ${activeAssessment.title}?`)) return;
+    const nextClasses = data.classes.map(c => c.id === activeClass.id ? { ...c, assessments: c.assessments.map(a => a.id === activeAssessment.id ? { ...a, records: { ...a.records, [studentId]: null } } : a), updatedAt: new Date().toISOString() } : c);
+    commit({ ...data, classes: nextClasses }); setNotice(`Rekod TP ${student.name} dikosongkan.`);
+  };
+  const toggleAttendance = (studentId: string) => setAttendancePresentIds(prev => prev.includes(studentId) ? prev.filter(id => id !== studentId) : [...prev, studentId]);
+  const saveAttendance = () => {
+    if (!attendanceClass) { setNotice('Cipta kelas dan senarai murid dalam Rekod PBD dahulu.'); return; }
+    const session: AttendanceSession = { id: attendanceKey, classId: attendanceClass.id, className: attendanceClass.name, subject: attendanceSubject, date: attendanceDate, presentIds: attendancePresentIds, absentIds: attendanceClass.students.map(s => s.id).filter(id => !attendancePresentIds.includes(id)), updatedAt: new Date().toISOString() };
+    commitAttendance({ ...attendanceData, sessions: [...attendanceData.sessions.filter(x => x.id !== session.id), session].sort((a,b) => b.date.localeCompare(a.date)) });
+    setNotice(`Kehadiran ${attendanceClass.name} (${attendanceSubject}) berjaya disimpan dalam browser.`);
+  };
+  const saveSeatingPlan = (nextOrder = seatOrder, nextTheme = attendanceTheme, background = seatBackground) => {
+    if (!attendanceClass) return;
+    commitAttendance({ ...attendanceData, plans: { ...attendanceData.plans, [attendanceClass.id]: { order: nextOrder, theme: nextTheme, background: background || undefined } } });
+  };
+  const moveSeat = (fromId: string, toId: string) => {
+    if (!fromId || !toId || fromId === toId) return;
+    const next = [...seatOrder]; const a = next.indexOf(fromId); const b = next.indexOf(toId); if (a < 0 || b < 0) return;
+    [next[a], next[b]] = [next[b], next[a]]; setSeatOrder(next); saveSeatingPlan(next);
+  };
+  const uploadSeatBackground = async (file?: File) => {
+    if (!file || !attendanceClass) return;
+    if (!file.type.startsWith('image/')) { setNotice('Pilih fail imej PNG, JPG atau WEBP.'); return; }
+    if (file.size > 12 * 1024 * 1024) { setNotice('Imej terlalu besar. Pilih imej di bawah 12 MB.'); return; }
+    try {
+      const bitmap = await createImageBitmap(file); const scale = Math.min(1, 1400 / bitmap.width, 1000 / bitmap.height);
+      const canvas = document.createElement('canvas'); canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+      const context = canvas.getContext('2d'); if (!context) throw new Error('Tidak dapat memproses imej.');
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
+      const image = canvas.toDataURL('image/jpeg', .76); setSeatBackground(image); saveSeatingPlan(seatOrder, attendanceTheme, image);
+      setNotice('Pelan susunan meja berjaya dimuat naik dan disimpan untuk kelas ini.');
+    } catch { setNotice('Imej tidak dapat diproses. Cuba fail JPG atau PNG yang lain.'); }
+  };
+
+  const saveFirebaseSettings = () => {
+    if (!isFirebaseConfigComplete(firebaseConfig)) { setNotice('Lengkapkan Firebase API Key, Auth Domain, Project ID dan App ID.'); return; }
+    localStorage.setItem(FIREBASE_CONFIG_KEY, JSON.stringify(firebaseConfig));
+    setNotice('Konfigurasi Firebase disimpan dalam browser. Memuat semula sambungan…');
+    window.setTimeout(() => window.location.reload(), 500);
+  };
+  const testFirebaseSettings = async () => {
+    if (!isFirebaseConfigComplete(firebaseConfig)) { setNotice('Lengkapkan Firebase API Key, Auth Domain, Project ID dan App ID dahulu.'); return; }
+    setTestingFirebase(true);
+    try {
+      const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=${encodeURIComponent(firebaseConfig.apiKey.trim())}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'rph-smart-connection-test@example.com', continueUri: window.location.origin }),
+      });
+      const result: any = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result?.error?.message || `Firebase Auth gagal (${response.status}).`);
+      setNotice('Sambungan Firebase Authentication berjaya. Firestore akan diuji selepas anda log masuk.');
+    } catch (error: any) { setNotice(error.message || 'Tidak dapat menghubungi Firebase.'); }
+    finally { setTestingFirebase(false); }
+  };
+  const saveGemini = () => {
+    if (!geminiApiKey.trim()) { setNotice('Masukkan Gemini API Key dahulu.'); return; }
+    saveGeminiSettings(geminiApiKey, geminiModel);
+    setAiStatus({ gemini: true });
+    setNotice('Gemini API Key dan model berjaya disimpan dalam browser ini.');
+  };
+  const testGemini = async () => {
+    setTestingGemini(true);
+    try { await testGeminiConnection(geminiApiKey, geminiModel || DEFAULT_GEMINI_MODEL); setNotice('Sambungan Gemini berjaya. AI sedia digunakan.'); }
+    catch (error: any) { setNotice(error.message || 'Ujian Gemini gagal.'); }
+    finally { setTestingGemini(false); }
+  };
 
   const signIn = async () => {
-    if (!auth) { setNotice('Konfigurasi Firebase belum dimasukkan dalam .env.'); return; }
+    if (!auth) { setNotice('Masukkan dan simpan konfigurasi Firebase anda di Tetapan terlebih dahulu.'); return; }
     try { if (isSignup) await createUserWithEmailAndPassword(auth, email, password); else await signInWithEmailAndPassword(auth, email, password); setAuthOpen(false); setPassword(''); setNotice('Akaun Firebase berjaya disambungkan.'); }
     catch (e: any) { setNotice(e.message || 'Log masuk gagal.'); }
   };
-  const logout = async () => { if (auth) await signOut(auth); setUser(null); setNotice('Anda telah log keluar. Data setempat kekal pada laptop ini.'); };
+  const logout = async () => { if (auth) await signOut(auth); setUser(null); setData(readLocal()); setAttendanceData(readAttendance()); setNotice('Anda telah log keluar. Ruang tetamu browser dipaparkan; data akaun kekal dalam Firebase masing-masing.'); };
   const backup = () => {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const backupPayload = { ...data, attendance: attendanceData };
+    const blob = new Blob([JSON.stringify(backupPayload, null, 2)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `RPH-Smart-Backup-${today()}.json`; a.click(); URL.revokeObjectURL(a.href);
   };
   const restore = async (file?: File) => {
     if (!file) return;
-    try { const restored = { ...emptyData, ...JSON.parse(await file.text()) } as AppData; commit(restored); setNotice('Backup berjaya dipulihkan.'); }
+    try { const parsed = JSON.parse(await file.text()); const restored = { ...emptyData, ...parsed } as AppData; delete (restored as any).attendance; commit(restored); if (parsed.attendance) commitAttendance({ sessions: Array.isArray(parsed.attendance.sessions) ? parsed.attendance.sessions : [], plans: parsed.attendance.plans || {} }); setNotice('Backup berjaya dipulihkan termasuk rekod kehadiran jika ada.'); }
     catch { setNotice('Fail backup tidak sah.'); }
   };
 
@@ -308,7 +477,7 @@ export default function App() {
         <div className="hero-progress"><div className="progress-ring" style={{ '--progress': `${progress}%` } as React.CSSProperties}><b>{progress}%</b></div><div><b>Kemajuan praktikum</b><span>{progress}% berdasarkan dokumen yang disimpan</span><small><Sparkles size={13}/> Teruskan momentum anda</small></div></div>
       </div>
       <div className="stats-grid">{stats.map(s => <button className={`stat-card ${s.tone}`} key={s.label} onClick={() => go(s.action)}><div className="stat-top"><span>{s.label}</span><s.icon size={23}/></div><strong>{s.value.toString().padStart(2, '0')}</strong><div className="stat-bottom"><small>{s.sub}</small><span className="round-arrow"><ArrowRight size={15}/></span></div></button>)}</div>
-      <div className="quick-panel"><div className="quick-title"><Zap size={21}/><b>Quick Access</b></div><button onClick={() => { setRph(newRph('Bahasa Melayu')); setSubject('Bahasa Melayu'); go('academic'); }}>＋ RPH Akademik</button><button onClick={() => { setKoko(newKoko()); go('koko'); }}>＋ RPH Kokurikulum</button><button onClick={() => { setJournal(newJournal()); go('journal'); }}>＋ Jurnal</button><button onClick={() => go('pbd')}>＋ Rekod PBD</button><button onClick={() => go('calendar')}>＋ Aktiviti Kalendar</button></div>
+      <div className="quick-panel"><div className="quick-title"><Zap size={21}/><b>Quick Access</b></div><button onClick={() => { setRph(newRph('Bahasa Melayu')); setSubject('Bahasa Melayu'); go('academic'); }}>＋ RPH Akademik</button><button onClick={() => { setKoko(newKoko()); go('koko'); }}>＋ RPH Kokurikulum</button><button onClick={() => { setJournal(newJournal()); go('journal'); }}>＋ Jurnal</button><button onClick={() => go('pbd')}>＋ Rekod PBD</button><button onClick={() => go('calendar')}>＋ Aktiviti Kalendar</button><button onClick={() => go('attendance')}>＋ Kehadiran Murid</button></div>
       <div className="dashboard-columns"><div className="panel activity-panel"><div className="panel-heading"><div><span className="panel-icon lavender"><Activity size={19}/></span><div><h3>Aktiviti Terkini</h3><p>Aktiviti akan datang & terkini anda.</p></div></div><button className="text-button" onClick={() => go('calendar')}>Lihat semua <ArrowRight size={14}/></button></div>{nextEvents.length ? <div className="activity-list">{nextEvents.map(e => <div className="activity-row" key={e.id}><div className={`date-tile ${categoryColors[e.category] || 'blue'}`}><b>{new Date(`${e.date}T12:00:00`).getDate()}</b><small>{new Date(`${e.date}T12:00:00`).toLocaleDateString('ms-MY', { month: 'short' })}</small></div><div className="activity-copy"><b>{e.note}</b><small>{new Date(`${e.date}T12:00:00`).toLocaleDateString('ms-MY', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</small></div><span className={`tag ${categoryColors[e.category] || 'blue'}`}>{e.category}</span></div>)}</div> : <Empty title="Belum ada aktiviti" text="Tambah catatan pada kalendar untuk melihat aktiviti di sini."/>}</div>
         <div className="panel mini-calendar"><div className="panel-heading"><div><span className="panel-icon peach"><CalendarDays size={19}/></span><div><h3>Kalendar</h3><p>{new Date(year, month).toLocaleDateString('ms-MY', { month: 'long', year: 'numeric' })}</p></div></div><div className="month-actions"><button onClick={() => { const d = new Date(year, month - 1); setMonth(d.getMonth()); setYear(d.getFullYear()); }}><ChevronLeft size={16}/></button><button onClick={() => { const d = new Date(year, month + 1); setMonth(d.getMonth()); setYear(d.getFullYear()); }}><ChevronRight size={16}/></button></div></div><CalendarGrid year={year} month={month} events={monthEvents} onPick={date => { setEventDate(date); go('calendar'); }}/><div className="calendar-legend"><span><i className="dot blue"/> Pengajaran</span><span><i className="dot purple"/> Mesyuarat</span><span><i className="dot peach"/> Sekolah</span></div></div>
         <div className="panel recent-panel"><div className="panel-heading"><div><span className="panel-icon blue"><FileText size={19}/></span><div><h3>Dokumen Terkini</h3><p>RPH dan jurnal yang disimpan baru-baru ini.</p></div></div><button className="text-button" onClick={() => go('academic')}>Lihat semua <ArrowRight size={14}/></button></div>{[...data.rph.map(x => ({ id: x.id, title: `RPH ${x.subject} – ${x.topic}`, date: x.updatedAt, tag: x.subject === 'Bahasa Melayu' ? 'BM' : 'PSV', action: () => editRph(x) })), ...data.koko.map(x => ({ id: x.id, title: `RPH Kokurikulum – ${x.topic}`, date: x.updatedAt, tag: 'Koko', action: () => { setKoko(x); go('koko'); } })), ...data.journals.map(x => ({ id: x.id, title: `Jurnal Minggu ${x.week} – ${x.title}`, date: x.updatedAt, tag: 'Jurnal', action: () => { setJournal(x); go('journal'); } }))].sort((a,b) => b.date.localeCompare(a.date)).slice(0,4).map(x => <button className="doc-row" key={x.id} onClick={x.action}><FileText size={17}/><span><b>{x.title}</b><small>Dikemas kini {new Date(x.date).toLocaleDateString('ms-MY')}</small></span><em>{x.tag}</em><ArrowRight size={14}/></button>)}</div>
@@ -328,8 +497,8 @@ export default function App() {
         <Field label="Standard Kandungan" value={rph.standardContent} onChange={v=>updateRph('standardContent',v)} type="textarea"/><Field label="Standard Pembelajaran" value={rph.standardLearning} onChange={v=>updateRph('standardLearning',v)} type="textarea"/><Field label="Objektif Pembelajaran" value={rph.objectives} onChange={v=>updateRph('objectives',v)} type="textarea" rows={4}/>
       </div></div>
       {subject === 'Bahasa Melayu' && <div className="panel"><h3>Maklumat Pedagogi</h3><Field label="13. Sistem Bahasa" value={rph.languageSystem} onChange={v=>updateRph('languageSystem',v)} type="textarea"/><Field label="14. Pengisian Kurikulum / EMK" value={rph.curriculum} onChange={v=>updateRph('curriculum',v)} type="textarea"/><Field label="15. Strategi Pengajaran dan Pembelajaran" value={rph.strategies} onChange={v=>updateRph('strategies',v)} type="textarea"/><Field label="17. Pengetahuan Sedia Ada" value={rph.priorKnowledge} onChange={v=>updateRph('priorKnowledge',v)} type="textarea"/></div>}
-      {subject === 'Bahasa Melayu' && <div className="panel"><div className="panel-heading"><h3>16. Bahan Bantu Mengajar</h3><button className="btn small secondary" onClick={()=>updateRph('aids',[...rph.aids,{item:'',quantity:''}])}><Plus size={14}/> Tambah item</button></div>{rph.aids.map((a,i)=><div className="form-grid two aid-row" key={i}><Field label={`Perkara ${i+1}`} value={a.item} onChange={v=>updateRph('aids',rph.aids.map((x,j)=>j===i?{...x,item:v}:x))}/><div className="inline-field"><Field label="Kuantiti" value={a.quantity} onChange={v=>updateRph('aids',rph.aids.map((x,j)=>j===i?{...x,quantity:v}:x))}/><button className="icon-btn danger" onClick={()=>updateRph('aids',rph.aids.filter((_,j)=>j!==i))}><Trash2 size={15}/></button></div></div>)}</div>}
-      <div className="panel"><div className="panel-heading"><div><span className="panel-icon lavender"><WandSparkles size={18}/></span><div><h3>{subject === 'Bahasa Melayu' ? '18. Jadual Langkah PdP' : 'Langkah / Masa – Cadangan Pelaksanaan PdP'}</h3><p>Isi aktiviti sendiri atau minta AI melengkapkan langkah yang kosong.</p></div></div></div><div className="ai-actions"><button className="btn ai" disabled={busy} onClick={()=>runRphAi(false)}><Sparkles size={16}/>{busy?'Sedang menjana…':'AI jana semua aktiviti'}</button><button className="btn secondary" disabled={busy} onClick={()=>runRphAi(true)}><WandSparkles size={16}/> Cadangkan ruang kosong sahaja</button></div>
+      {subject === 'Bahasa Melayu' && <div className="panel"><div className="panel-heading"><h3>16. Bahan Bantu Mengajar</h3><button className="btn small secondary" onClick={()=>updateRph('aids',[...rph.aids,{item:'',quantity:''}])}><Plus size={14}/> Tambah item</button></div><p className="muted small-note">Opsyenal. Jika BBM diisi, AI akan menggunakannya dalam aktiviti. Jika dibiarkan kosong, AI akan mencadangkan aktiviti yang tidak bergantung pada bahan khusus.</p>{rph.aids.map((a,i)=><div className="form-grid two aid-row" key={i}><Field label={`Perkara ${i+1}`} value={a.item} onChange={v=>updateRph('aids',rph.aids.map((x,j)=>j===i?{...x,item:v}:x))}/><div className="inline-field"><Field label="Kuantiti" value={a.quantity} onChange={v=>updateRph('aids',rph.aids.map((x,j)=>j===i?{...x,quantity:v}:x))}/><button className="icon-btn danger" onClick={()=>updateRph('aids',rph.aids.filter((_,j)=>j!==i))}><Trash2 size={15}/></button></div></div>)}</div>}
+      <div className="panel"><div className="panel-heading"><div><span className="panel-icon lavender"><WandSparkles size={18}/></span><div><h3>{subject === 'Bahasa Melayu' ? '18. Jadual Langkah PdP' : 'Langkah / Masa – Cadangan Pelaksanaan PdP'}</h3><p>AI boleh menjana objektif, maklumat pedagogi dan aktiviti berdasarkan SK, SP serta BBM yang diberikan.</p></div></div></div><div className="ai-actions"><button className="btn ai" disabled={busy} onClick={()=>runRphAi(false)}><Sparkles size={16}/>{busy?'Sedang menjana…':'Jana objektif + pedagogi + aktiviti'}</button><button className="btn secondary" disabled={busy} onClick={()=>runRphAi(true)}><WandSparkles size={16}/> Lengkapkan ruang kosong sahaja</button></div>
         {rph.steps.map((s,i)=><div className="step-card" key={i}><div className="step-head"><b>{s.phase}</b><span>{s.time}</span><button className="icon-btn danger" onClick={()=>updateRph('steps',rph.steps.filter((_,j)=>j!==i))}><Trash2 size={14}/></button></div><div className="form-grid two"><Field label="Fasa / langkah" value={s.phase} onChange={v=>updateRph('steps',rph.steps.map((x,j)=>j===i?{...x,phase:v}:x))}/><Field label="Masa" value={s.time} onChange={v=>updateRph('steps',rph.steps.map((x,j)=>j===i?{...x,time:v}:x))}/><Field label="Isi pelajaran" value={s.content} onChange={v=>updateRph('steps',rph.steps.map((x,j)=>j===i?{...x,content:v}:x))} type="textarea"/><Field label="Aktiviti PdP (guru & murid)" value={s.activity} onChange={v=>updateRph('steps',rph.steps.map((x,j)=>j===i?{...x,activity:v}:x))} type="textarea"/><Field label="Catatan (BBM, KP, KB, Teknik, Nilai, PAK21, PBD...)" value={s.notes} onChange={v=>updateRph('steps',rph.steps.map((x,j)=>j===i?{...x,notes:v}:x))} type="textarea" rows={4}/>{subject==='Pendidikan Seni Visual'&&<Field label="Ilustrasi / pautan bahan visual" value={s.illustration||''} onChange={v=>updateRph('steps',rph.steps.map((x,j)=>j===i?{...x,illustration:v}:x))}/>}</div></div>)}<button className="btn secondary" onClick={()=>updateRph('steps',[...rph.steps,{phase:`Langkah ${rph.steps.length}`,time:'10 minit',content:'',activity:'',notes:''}])}><Plus size={15}/> Tambah langkah</button>
       </div>
       <div className="panel"><h3>Refleksi dan Ulasan</h3><Field label="Refleksi" value={rph.reflection} onChange={v=>updateRph('reflection',v)} type="textarea" placeholder="*/ * mencapai objektif dan ..."/><div className="form-grid two"><Field label="Kekuatan" value={rph.strengths} onChange={v=>updateRph('strengths',v)} type="textarea"/><Field label="Kelemahan" value={rph.weaknesses} onChange={v=>updateRph('weaknesses',v)} type="textarea"/><Field label="Cadangan Penambahbaikan" value={rph.improvements} onChange={v=>updateRph('improvements',v)} type="textarea"/><Field label="Ulasan Guru Pembimbing / Pensyarah Penyelia" value={rph.supervisor} onChange={v=>updateRph('supervisor',v)} type="textarea"/></div></div>
@@ -355,13 +524,29 @@ export default function App() {
   const renderPbd = () => <>
     <SectionTitle eyebrow="PENTAKSIRAN BILIK DARJAH" title="Rekod Perkembangan Murid" description="Urus kelas, senarai murid, Standard Pembelajaran dan Tahap Penguasaan secara berterusan." action={<button className="btn secondary" onClick={()=>activeClass&&activeAssessment&&exportPbdCsv(activeClass.name,activeClass.subject,activeClass.students,activeClass.assessments)} disabled={!activeClass?.students.length}><ArrowDownToLine size={16}/> Eksport CSV (Format A)</button>}/>
     <div className="pbd-layout"><div className="panel pbd-main"><div className="pbd-controls"><label className="field"><span>Pilih kelas</span><select value={activeClass?.id || ''} onChange={e=>{setSelectedClass(e.target.value);setSelectedAssessment('');}}><option value="">Pilih kelas</option>{data.classes.map(c=><option value={c.id} key={c.id}>{c.name} · {c.subject}</option>)}</select></label><div className="pbd-class-info"><b>{activeClass?.name || 'Belum pilih kelas'}</b><span>{activeClass?.students.length || 0} orang murid</span></div></div>
-      {activeClass ? <><div className="assessment-bar"><label className="field"><span>Standard Pembelajaran / Tajuk Pentaksiran</span><select value={activeAssessment?.id || ''} onChange={e=>setSelectedAssessment(e.target.value)}><option value="">Pilih SP</option>{activeClass.assessments.map(a=><option value={a.id} key={a.id}>{a.sp} · {a.title}</option>)}</select></label><div className="form-grid two assessment-add"><Field label="Standard Pembelajaran baharu" value={newAssessmentSp} onChange={setNewAssessmentSp} placeholder="Contoh: 2.1.1"/><Field label="Tajuk pentaksiran" value={newAssessmentTitle} onChange={setNewAssessmentTitle} placeholder="Contoh: Membaca petikan"/><button className="btn small primary" onClick={addAssessment}><Plus size={14}/> Tambah SP</button></div></div>
-      {activeAssessment ? <div className="pbd-table-wrap"><table className="pbd-table"><thead><tr><th>Bil.</th><th>Nama Murid</th><th>TP1</th><th>TP2</th><th>TP3</th><th>TP4</th><th>TP5</th><th>TP6</th></tr></thead><tbody>{activeClass.students.map((student,i)=><tr key={student.id}><td>{i+1}</td><td className="student-name">{student.name}</td>{[1,2,3,4,5,6].map(tp=><td key={tp}><button className={`tp-button ${activeAssessment.records[student.id]===tp?'selected tp'+tp:''}`} onClick={()=>setTp(student.id,tp)} aria-label={`${student.name} TP${tp}`}>{activeAssessment.records[student.id]===tp?<Check size={14}/>:`TP${tp}`}</button></td>)}</tr>)}</tbody></table></div> : <Empty title="Tambah Standard Pembelajaran" text="Tambah SP atau tajuk pentaksiran untuk mula merekod TP murid."/>}</> : <Empty title="Belum ada kelas" text="Cipta kelas dan masukkan nama murid untuk mula menggunakan Rekod PBD."/>}
-      <div className="note-strip"><AlertCircle size={16}/> Paparan laman web menggunakan butang TP1–TP6 (Format B). Eksport CSV disusun sebagai matriks murid × SP (Format A).</div>
+      {activeClass ? <><div className="assessment-bar"><div className="assessment-select-row"><label className="field"><span>Standard Pembelajaran / Tajuk Pentaksiran</span><select value={activeAssessment?.id || ''} onChange={e=>setSelectedAssessment(e.target.value)}><option value="">Pilih SP</option>{activeClass.assessments.map(a=><option value={a.id} key={a.id}>{a.sp} · {a.title}</option>)}</select></label>{activeAssessment&&<button className="icon-btn danger delete-record-btn" title="Padam SP / tajuk pentaksiran" onClick={()=>deleteAssessment(activeAssessment.id)}><Trash2 size={16}/></button>}</div><div className="form-grid two assessment-add"><Field label="Standard Pembelajaran baharu" value={newAssessmentSp} onChange={setNewAssessmentSp} placeholder="Contoh: 2.1.1"/><Field label="Tajuk pentaksiran" value={newAssessmentTitle} onChange={setNewAssessmentTitle} placeholder="Contoh: Membaca petikan"/><button className="btn small primary" onClick={addAssessment}><Plus size={14}/> Tambah SP</button></div></div>
+      {activeAssessment ? <div className="pbd-table-wrap"><table className="pbd-table"><thead><tr><th>Bil.</th><th>Nama Murid</th><th>TP1</th><th>TP2</th><th>TP3</th><th>TP4</th><th>TP5</th><th>TP6</th><th>Padam TP</th></tr></thead><tbody>{activeClass.students.map((student,i)=><tr key={student.id}><td>{i+1}</td><td className="student-name">{student.name}</td>{[1,2,3,4,5,6].map(tp=><td key={tp}><button className={`tp-button ${activeAssessment.records[student.id]===tp?'selected tp'+tp:''}`} onClick={()=>setTp(student.id,tp)} aria-label={`${student.name} TP${tp}`}>{activeAssessment.records[student.id]===tp?<Check size={14}/>:<span>TP{tp}</span>}</button></td>)}<td><button className="icon-btn danger mini-delete" title={`Kosongkan TP ${student.name}`} onClick={()=>clearTpRecord(student.id)} disabled={activeAssessment.records[student.id]==null}><Trash2 size={14}/></button></td></tr>)}</tbody></table></div> : <Empty title="Tambah Standard Pembelajaran" text="Tambah SP atau tajuk pentaksiran untuk mula merekod TP murid."/>}</> : <Empty title="Belum ada kelas" text="Cipta kelas dan masukkan nama murid untuk mula menggunakan Rekod PBD."/>}
+      <div className="note-strip"><AlertCircle size={16}/> Paparan laman web menggunakan butang TP1–TP6 (Format B). Eksport CSV disusun sebagai matriks murid × SP (Format A). Gunakan ikon tong sampah untuk membuang data yang tersalah isi.</div>
     </div><div className="pbd-side"><div className="panel"><div className="panel-heading"><div><span className="panel-icon mint"><Users size={18}/></span><div><h3>Tambah Kelas</h3><p>Setiap kelas disimpan berasingan.</p></div></div></div><Field label="Nama kelas" value={newClassName} onChange={setNewClassName} placeholder="Contoh: Tahun 4 Arif"/><label className="field"><span>Mata pelajaran</span><select value={newClassSubject} onChange={e=>setNewClassSubject(e.target.value)}><option>Bahasa Melayu</option><option>Pendidikan Seni Visual</option></select></label><Field label="Nama murid (satu nama setiap baris)" value={newStudentNames} onChange={setNewStudentNames} type="textarea" rows={5} placeholder={'Ahmad Danish\nNur Aisyah\nMuhammad Harith'}/><button className="btn primary full" onClick={createClass}><Plus size={15}/> Simpan Kelas Baharu</button></div>
       {activeClass && <div className="panel"><h3>Tambah Murid ke Kelas</h3><Field label="Nama murid (satu nama setiap baris)" value={newStudentNames} onChange={setNewStudentNames} type="textarea" rows={4}/><button className="btn secondary full" onClick={()=>addStudents(activeClass.id)}><Users size={15}/> Tambah Murid</button></div>}
-      <div className="panel"><h3>Senarai Kelas</h3>{data.classes.length ? data.classes.map(c=><button className={`class-list-row ${activeClass?.id===c.id?'active':''}`} key={c.id} onClick={()=>{setSelectedClass(c.id);setSelectedAssessment('');}}><span className="class-dot"/><span><b>{c.name}</b><small>{c.students.length} murid · {c.assessments.length} SP</small></span><ChevronRight size={15}/></button>) : <p className="muted">Belum ada kelas disimpan.</p>}</div></div></div>
+      <div className="panel"><div className="panel-heading"><div><h3>Senarai Kelas</h3><p>Pilih kelas atau buang kelas yang salah.</p></div></div>{data.classes.length ? data.classes.map(c=><div className={`class-list-row ${activeClass?.id===c.id?'active':''}`} key={c.id}><button className="class-list-select" onClick={()=>{setSelectedClass(c.id);setSelectedAssessment('');}}><span className="class-dot"/><span><b>{c.name}</b><small>{c.students.length} murid · {c.assessments.length} SP</small></span><ChevronRight size={15}/></button><button className="icon-btn danger class-delete" title={`Padam kelas ${c.name}`} onClick={()=>deletePbdClass(c.id)}><Trash2 size={15}/></button></div>) : <p className="muted">Belum ada kelas disimpan.</p>}</div></div></div>
   </>;
+
+  const renderAttendance = () => {
+    const students = attendanceClass?.students || [];
+    const orderedStudents = [...seatOrder.map(id => students.find(s => s.id === id)).filter(Boolean), ...students.filter(s => !seatOrder.includes(s.id))] as typeof students;
+    const themes: { id: AvatarTheme; label: string }[] = [{ id: 'chibi', label: 'Chibi Pastel' }, { id: 'storybook', label: 'Storybook' }, { id: 'clay', label: '3D Clay' }, { id: 'anime', label: 'Anime Pastel' }];
+    const recentSessions = attendanceData.sessions.filter(s => !attendanceClass || s.classId === attendanceClass.id).sort((a,b) => b.date.localeCompare(a.date)).slice(0,6);
+    return <>
+      <SectionTitle eyebrow="PENGURUSAN KELAS" title="Kehadiran Murid" description="Rekod kehadiran mengikut subjek dan tarikh. Susun atur meja disimpan secara berasingan untuk setiap kelas." action={<button className="btn secondary" onClick={()=>setSeatEditorOpen(v=>!v)} disabled={!attendanceClass}><Armchair size={16}/>{seatEditorOpen?'Selesai Susun':'Susun Meja'}</button>}/>
+      <div className="attendance-summary-grid"><div className="attendance-stat present"><span>Hadir</span><b>{attendancePresentCount}</b><small>daripada {attendanceTotal} murid</small></div><div className="attendance-stat absent"><span>Tidak Hadir</span><b>{Math.max(0,attendanceTotal-attendancePresentCount)}</b><small>murid tidak hadir</small></div><div className="attendance-stat total"><span>Jumlah Murid</span><b>{attendanceTotal}</b><small>kelas dipilih</small></div><div className="attendance-stat percent"><span>Peratus Kehadiran</span><b>{attendancePercent.toFixed(1)}%</b><div className="attendance-progress"><i style={{width:`${attendancePercent}%`}}/></div></div></div>
+      <div className="panel attendance-toolbar"><label className="field"><span>Subjek</span><select value={attendanceSubject} onChange={e=>setAttendanceSubject(e.target.value)}>{['Bahasa Melayu','Pendidikan Seni Visual','Bahasa Inggeris','Matematik','Sains','Pendidikan Islam','Pendidikan Moral','Sejarah','Lain-lain'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>Kelas</span><select value={attendanceClass?.id || ''} onChange={e=>setAttendanceClassId(e.target.value)}><option value="">Pilih kelas</option>{data.classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><Field label="Tarikh kelas" type="date" value={attendanceDate} onChange={setAttendanceDate}/><label className="field"><span>Tema kartun</span><select value={attendanceTheme} onChange={e=>{const theme=e.target.value as AvatarTheme;setAttendanceTheme(theme);saveSeatingPlan(seatOrder,theme);}}>{themes.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label><button className="btn primary" onClick={saveAttendance} disabled={!attendanceClass}><Save size={16}/> Simpan Kehadiran</button></div>
+      <div className="attendance-theme-row"><div><b>Pilih gaya ilustrasi murid</b><small>Avatar berubah mengikut tema tanpa mengubah rekod kehadiran atau susunan meja.</small></div><div className="theme-chips">{themes.map(t=><button key={t.id} className={`theme-chip ${attendanceTheme===t.id?'active':''}`} onClick={()=>{setAttendanceTheme(t.id);saveSeatingPlan(seatOrder,t.id);}}>{t.label}</button>)}</div></div>
+      {!attendanceClass ? <div className="panel"><Empty title="Belum ada kelas" text="Cipta kelas dan senarai murid dahulu melalui modul Rekod PBD. Senarai yang sama akan digunakan di sini."/><button className="btn primary" onClick={()=>go('pbd')}>Buka Rekod PBD</button></div> : <div className="attendance-layout"><div className="classroom-panel panel"><div className="classroom-heading"><div><span className="eyebrow">PELAN TEMPAT DUDUK</span><h3>{attendanceClass.name}</h3><small>{attendanceSubject} · {new Date(`${attendanceDate}T12:00:00`).toLocaleDateString('ms-MY',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</small></div><div className="classroom-actions"><label className="btn secondary small"><ImagePlus size={15}/> Muat naik pelan<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>uploadSeatBackground(e.target.files?.[0])}/></label><button className="btn secondary small" onClick={()=>{const order=students.map(s=>s.id);setSeatOrder(order);saveSeatingPlan(order);}}><GripVertical size={15}/> Susun semula</button></div></div>
+        <div className={`classroom-canvas theme-${attendanceTheme}`} style={seatBackground?{backgroundImage:`linear-gradient(#fff9,#fff9),url(${seatBackground})`}:undefined}><div className="classroom-board">PAPAN PUTIH · HADAPAN KELAS</div><div className="student-seating-grid">{orderedStudents.map((student,index)=>{const present=attendancePresentIds.includes(student.id);return <div key={student.id} className={`student-seat ${present?'is-present':'is-absent'} ${seatEditorOpen?'seat-editing':''}`} draggable={seatEditorOpen} onDragStart={()=>setDragStudentId(student.id)} onDragOver={e=>{if(seatEditorOpen)e.preventDefault();}} onDrop={e=>{e.preventDefault();moveSeat(dragStudentId,student.id);setDragStudentId('');}} onClick={()=>!seatEditorOpen&&toggleAttendance(student.id)} title={seatEditorOpen?'Seret untuk menukar tempat':present?'Klik untuk tandakan tidak hadir':'Klik untuk tandakan hadir'}><div className="student-avatar-wrap">{present?<StudentAvatar seed={student.id + student.name} theme={attendanceTheme}/>:<div className="absent-silhouette"><Users size={27}/></div>}</div><div className="student-desk"><span>{student.name}</span></div>{!present&&<small className="absent-label">Tidak hadir</small>}{seatEditorOpen&&<span className="drag-handle"><GripVertical size={13}/></span>}</div>;})}</div>{seatEditorOpen&&<div className="seat-edit-hint">Mod susun meja aktif: seret kad murid ke tempat baharu. Susunan disimpan untuk kelas ini sahaja.</div>}</div>
+        <div className="attendance-legend"><span><i className="legend-present"/> Hadir – klik untuk tandakan tidak hadir</span><span><i className="legend-absent"/> Tidak hadir – klik untuk tandakan hadir</span></div></div><aside className="attendance-side"><div className="panel"><div className="panel-heading"><div><span className="panel-icon mint"><CalendarCheck size={18}/></span><div><h3>Rekod Kehadiran</h3><p>Disimpan mengikut kelas, subjek dan tarikh.</p></div></div></div>{recentSessions.length?recentSessions.map(session=><div className="attendance-history-row" key={session.id}><div><b>{session.subject}</b><small>{session.className} · {session.date}</small></div><span>{session.presentIds.length}/{session.presentIds.length+session.absentIds.length} hadir</span></div>):<Empty title="Belum ada rekod" text="Tekan Simpan Kehadiran untuk menyimpan sesi pertama."/>}</div><div className="panel attendance-help"><h3>Panduan ringkas</h3><p>1. Pilih subjek, kelas dan tarikh.</p><p>2. Klik avatar murid yang tidak hadir. Avatar akan digantikan dengan ruang tempat duduk kosong.</p><p>3. Tekan Simpan Kehadiran selepas selesai.</p><p>4. Gunakan Susun Meja untuk drag-and-drop murid atau muat naik pelan tempat duduk kelas.</p><p>Susunan meja dan tema kartun disimpan berasingan mengikut kelas dalam browser ini.</p></div></aside></div>}
+    </>;
+  };
 
   const renderCalendar = () => {
     const monthEvents = sortedEvents.filter(e => e.date.slice(0,7) === `${year}-${String(month+1).padStart(2,'0')}`);
@@ -370,18 +555,46 @@ export default function App() {
 
   const renderTemplates = () => <><SectionTitle eyebrow="TEMPLATE & DOKUMEN" title="Analisis Template AI" description="Muat naik template RPH atau jurnal anda. AI akan membaca susunan seksyen, medan dan jadual untuk dijadikan panduan format." action={<button className="btn secondary" onClick={()=>go('academic')}><ArrowRight size={15}/> Kembali ke RPH</button>}/><div className="template-layout"><div className="panel"><div className="panel-heading"><div><span className="panel-icon lavender"><Upload size={19}/></span><div><h3>Muat naik template</h3><p>Fail PDF atau DOCX.</p></div></div></div><Field label="Nama template" value={templateName} onChange={setTemplateName} placeholder="Contoh: Template RPH BM saya"/><label className="field"><span>Kategori</span><select value={templateCategory} onChange={e=>setTemplateCategory(e.target.value)}><option value="akademik">RPH Akademik</option><option value="kokurikulum">RPH Kokurikulum</option><option value="jurnal">Jurnal</option></select></label><label className="upload-box"><Upload size={25}/><b>{templateFileName || 'Pilih fail template'}</b><span>PDF / DOCX · Kandungan akan diekstrak untuk analisis AI</span><input type="file" accept=".pdf,.docx,.txt" onChange={e=>e.target.files?.[0]&&analyzeTemplate(e.target.files[0])}/></label><div className="or-divider">atau tampal teks template</div><Field label="Teks template" value={templateText} onChange={setTemplateText} type="textarea" rows={8}/><button className="btn ai full" disabled={busy} onClick={()=>analyzeTemplate()}><Sparkles size={16}/>{busy?'Sedang menganalisis…':'Analisis Struktur dengan AI'}</button></div><div className="panel"><h3>Hasil analisis</h3>{templateAnalysis ? <><div className="analysis-result"><span className="tag purple">{templateAnalysis.orientation}</span><h4>{templateAnalysis.name}</h4><b>Seksyen dikesan</b><ol>{templateAnalysis.sections.map((s,i)=><li key={i}>{s}</li>)}</ol><b>Jadual dikesan</b><ul>{templateAnalysis.tables.map((s,i)=><li key={i}>{s}</li>)}</ul><p>{templateAnalysis.instructions}</p></div><button className="btn primary full" onClick={saveTemplate}><Check size={16}/> Simpan Panduan Template</button></> : <Empty title="Belum ada analisis" text="Pilih template untuk melihat struktur yang dikenal pasti oleh AI."/>}</div></div><div className="panel saved-docs"><h3>Template Dianalisis</h3>{data.templates.length ? data.templates.map(t=><div className="saved-row" key={t.id}><div className="file-badge lavender"><FileText size={17}/></div><div><b>{t.name}</b><small>{t.category} · {t.orientation} · {t.sections.length} seksyen</small></div><button className="icon-btn danger" onClick={()=>commit({...data,templates:data.templates.filter(x=>x.id!==t.id)})}><Trash2 size={15}/></button></div>) : <Empty title="Belum ada template tersimpan" text="Template yang dianalisis akan disenaraikan di sini."/>}</div></>;
 
-  const renderSettings = () => <><SectionTitle eyebrow="PREFERENCES" title="Tetapan & Backup" description="Urus profil praktikum, sambungan awan dan sandaran data."/><div className="settings-grid"><div className="panel"><div className="panel-heading"><div><span className="panel-icon blue"><GraduationCap size={19}/></span><div><h3>Profil Praktikum</h3><p>Maklumat untuk dokumen dan ruang kerja.</p></div></div></div><Field label="Nama guru pelatih" value={data.profile.name} onChange={v=>commit({...data,profile:{...data.profile,name:v}})} placeholder="Nama penuh"/><Field label="Sekolah praktikum" value={data.profile.school} onChange={v=>commit({...data,profile:{...data.profile,school:v}})} placeholder="Nama sekolah"/><Field label="IPG / Institusi" value={data.profile.institute} onChange={v=>commit({...data,profile:{...data.profile,institute:v}})} placeholder="Nama institusi"/></div><div className="panel"><div className="panel-heading"><div><span className="panel-icon mint"><Cloud size={19}/></span><div><h3>Firebase Cloud Sync</h3><p>Simpan dan akses data merentas peranti.</p></div></div><span className={`tag ${firebaseReady?'mint':'yellow'}`}>{firebaseReady?'Configured':'Belum dikonfigurasi'}</span></div><p className="muted">{user ? `Log masuk sebagai ${user.email}` : 'Data semasa disimpan dalam browser laptop. Sambungkan Firebase untuk penyegerakan awan.'}</p>{user ? <button className="btn secondary" onClick={logout}><LogOut size={15}/> Log keluar</button> : <button className="btn primary" onClick={()=>setAuthOpen(true)} disabled={!firebaseReady}><LogIn size={15}/> Log masuk / Daftar</button>}</div><div className="panel"><div className="panel-heading"><div><span className="panel-icon lavender"><Sparkles size={19}/></span><div><h3>Multi-AI</h3><p>Kunci API disimpan sebagai Cloudflare Secrets.</p></div></div></div><div className="provider-list">{[{n:'Gemini',v:aiStatus.gemini},{n:'Groq',v:aiStatus.groq},{n:'Cloudflare Workers AI',v:aiStatus.cloudflare}].map(p=><div className="provider-row" key={p.n}><span>{p.n}</span><span className={`tag ${p.v?'mint':'yellow'}`}>{p.v?'Aktif':'Belum diset'}</span></div>)}</div><small className="muted">Kunci API tidak dimasukkan atau dipaparkan dalam browser pengguna.</small></div><div className="panel"><div className="panel-heading"><div><span className="panel-icon peach"><ArrowDownToLine size={19}/></span><div><h3>Backup & Pemulihan</h3><p>Sandarkan semua data RPH Smart.</p></div></div></div><button className="btn primary full" onClick={backup}><ArrowDownToLine size={15}/> Muat Turun Backup JSON</button><label className="btn secondary full restore-label"><Upload size={15}/> Pulihkan Backup JSON<input type="file" accept="application/json" onChange={e=>restore(e.target.files?.[0])}/></label><p className="muted small-note">Buat backup berkala walaupun Firebase sudah disambungkan.</p></div></div></>;
+  const renderSettings = () => <><SectionTitle eyebrow="PREFERENCES" title="Tetapan & Backup" description="Setiap guru menggunakan Gemini API dan Firebase Project sendiri. Konfigurasi disimpan dalam browser ini sahaja."/><div className="settings-grid"><div className="panel"><div className="panel-heading"><div><span className="panel-icon blue"><GraduationCap size={19}/></span><div><h3>Profil Praktikum</h3><p>Maklumat untuk dokumen dan ruang kerja.</p></div></div></div><Field label="Nama guru pelatih" value={data.profile.name} onChange={v=>commit({...data,profile:{...data.profile,name:v}})} placeholder="Nama penuh"/><Field label="Sekolah praktikum" value={data.profile.school} onChange={v=>commit({...data,profile:{...data.profile,school:v}})} placeholder="Nama sekolah"/><Field label="IPG / Institusi" value={data.profile.institute} onChange={v=>commit({...data,profile:{...data.profile,institute:v}})} placeholder="Nama institusi"/></div>
+    <div className="panel"><div className="panel-heading"><div><span className="panel-icon mint"><Cloud size={19}/></span><div><h3>Firebase Project Sendiri</h3><p>Masukkan konfigurasi Web App daripada Firebase Console.</p></div></div><span className={`tag ${firebaseConfigured?'mint':'yellow'}`}>{firebaseConfigured?'Configured':'Belum dikonfigurasi'}</span></div>
+      <Field label="Firebase API Key" value={firebaseConfig.apiKey} onChange={v=>setFirebaseConfig(p=>({...p,apiKey:v}))} placeholder="AIza..." type="password"/>
+      <Field label="Auth Domain" value={firebaseConfig.authDomain} onChange={v=>setFirebaseConfig(p=>({...p,authDomain:v}))} placeholder="projek-anda.firebaseapp.com"/>
+      <Field label="Project ID" value={firebaseConfig.projectId} onChange={v=>setFirebaseConfig(p=>({...p,projectId:v}))} placeholder="nama-projek"/>
+      <Field label="Storage Bucket" value={firebaseConfig.storageBucket} onChange={v=>setFirebaseConfig(p=>({...p,storageBucket:v}))} placeholder="nama-projek.firebasestorage.app"/>
+      <Field label="Messaging Sender ID" value={firebaseConfig.messagingSenderId} onChange={v=>setFirebaseConfig(p=>({...p,messagingSenderId:v}))} placeholder="Nombor sender ID"/>
+      <Field label="App ID" value={firebaseConfig.appId} onChange={v=>setFirebaseConfig(p=>({...p,appId:v}))} placeholder="1:...:web:..."/>
+      <div className="button-row"><button className="btn secondary" onClick={testFirebaseSettings} disabled={testingFirebase}>{testingFirebase?'Menguji…':'Uji sambungan'}</button><button className="btn primary" onClick={saveFirebaseSettings}><Check size={15}/> Simpan Firebase</button></div>
+      <p className="muted small-note">Setiap guru perlu mengaktifkan Email/Password Authentication, menyediakan Firestore Database dan memasang Firestore Rules dalam projek masing-masing. Firebase Web Config bukan kata laluan; keselamatan data bergantung pada Rules.</p>
+      {user ? <div className="provider-row"><span>Log masuk: {user.email}</span><button className="btn secondary" onClick={logout}><LogOut size={15}/> Log keluar</button></div> : <button className="btn primary full" onClick={()=>setAuthOpen(true)} disabled={!firebaseConfigured}><LogIn size={15}/> Log masuk / Daftar Firebase</button>}
+    </div>
+    <div className="panel"><div className="panel-heading"><div><span className="panel-icon lavender"><Sparkles size={19}/></span><div><h3>Gemini AI</h3><p>Gunakan API Key Gemini milik sendiri.</p></div></div><span className={`tag ${aiStatus.gemini?'mint':'yellow'}`}>{aiStatus.gemini?'Aktif':'Belum diset'}</span></div>
+      <Field label="Gemini API Key" value={geminiApiKey} onChange={setGeminiApiKey} placeholder="Masukkan API Key daripada Google AI Studio" type="password"/>
+      <label className="field"><span>Model Gemini</span><select value={geminiModel} onChange={e=>setGeminiModel(e.target.value)}><option value="gemini-2.5-flash">Gemini 2.5 Flash</option><option value="gemini-2.5-pro">Gemini 2.5 Pro</option><option value="gemini-2.0-flash">Gemini 2.0 Flash</option></select></label>
+      <div className="button-row"><button className="btn secondary" onClick={testGemini} disabled={testingGemini}>{testingGemini?'Menguji…':'Uji sambungan'}</button><button className="btn primary" onClick={saveGemini}><Check size={15}/> Simpan Gemini</button></div>
+      <p className="muted small-note">API Key disimpan dalam localStorage browser ini dan dihantar terus ke Google Gemini API. Jangan gunakan pada komputer awam. Setiap pengguna perlu mendapatkan API Key sendiri di Google AI Studio.</p>
+    </div>
+    <div className="panel"><div className="panel-heading"><div><span className="panel-icon peach"><ArrowDownToLine size={19}/></span><div><h3>Backup & Pemulihan</h3><p>Sandarkan semua data RPH Smart.</p></div></div></div><button className="btn primary full" onClick={backup}><ArrowDownToLine size={15}/> Muat Turun Backup JSON</button><label className="btn secondary full restore-label"><Upload size={15}/> Pulihkan Backup JSON<input type="file" accept="application/json" onChange={e=>restore(e.target.files?.[0])}/></label><p className="muted small-note">Konfigurasi API dan Firebase tidak dimasukkan dalam backup data. Simpan konfigurasi secara berasingan jika bertukar browser atau laptop.</p></div></div></>;
 
   return <div className="app-shell">
     <aside className={`sidebar ${mobileNav?'open':''}`}><div className="brand"><div className="brand-icon"><BookOpen size={27}/><Sparkles size={12}/></div><div><b>RPH Smart</b><small>Practicum Workspace</small></div><button className="mobile-close" onClick={()=>setMobileNav(false)}><X size={18}/></button></div><div className="profile-chip"><div className="avatar">{(data.profile.name || user?.email || 'N').slice(0,1).toUpperCase()}</div><div><b>{data.profile.name || 'Ruang Kerja Guru'}</b><small>{user ? 'Firebase Cloud Sync' : 'Praktikum · Sekolah Rendah'}</small></div><ChevronDown size={15}/></div><div className="nav-label">MENU UTAMA</div><nav>{navItems.map(item=><button key={item.id} className={`nav-item ${page===item.id?'active':''}`} onClick={()=>go(item.id)}><span className={`nav-icon ${item.tone}`}><item.icon size={18}/></span>{item.label}{page===item.id&&<span className="nav-active-dot"/>}</button>)}</nav><div className="sidebar-bottom"><div className="sidebar-quote"><Sparkles size={16}/><b>Little steps, big progress.</b><small>Setiap catatan membawa anda lebih dekat kepada matlamat praktikum.</small></div><button className={`nav-item ${page==='settings'?'active':''}`} onClick={()=>go('settings')}><span className="nav-icon purple"><Settings size={18}/></span>Tetapan</button></div></aside>
     {mobileNav && <div className="mobile-scrim" onClick={()=>setMobileNav(false)}/>}
     <main className="main-area"><header className="topbar"><button className="mobile-menu" onClick={()=>setMobileNav(true)}><Menu/></button><div className="topbar-title"><div className="eyebrow">RPH SMART <span>/</span> WORKSPACE</div><h1>{page==='templates'?'Template & Analisis AI':pageTitle}</h1></div><div className="topbar-search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari RPH, jurnal, kelas atau aktiviti..."/></div><button className="top-icon" title="Notifikasi"><Bell size={18}/><i/></button><div className="top-date"><CalendarDays size={17}/><span>{new Date().toLocaleDateString('ms-MY',{weekday:'short',day:'numeric',month:'short',year:'numeric'})}</span></div><button className="top-profile" onClick={()=>go('settings')}><div className="avatar">{(data.profile.name||'N').slice(0,1).toUpperCase()}</div><span><b>{data.profile.name||'Guru Pelatih'}</b><small>{user?'Cloud Sync':'Praktikum'}</small></span><ChevronDown size={15}/></button></header>
-      <div className="page-content">{page==='dashboard'&&renderDashboard()}{page==='academic'&&renderAcademic()}{page==='koko'&&renderKoko()}{page==='journal'&&renderJournal()}{page==='pbd'&&renderPbd()}{page==='calendar'&&renderCalendar()}{page==='templates'&&renderTemplates()}{page==='settings'&&renderSettings()}</div>
-      <footer className="app-footer"><span>RPH SMART</span><span>Elegant Multi-Pastel Workspace · V1.0</span><span>Made for your practicum journey <Heart size={12}/></span></footer>
+      <div className="page-content">{page==='dashboard'&&renderDashboard()}{page==='academic'&&renderAcademic()}{page==='koko'&&renderKoko()}{page==='journal'&&renderJournal()}{page==='pbd'&&renderPbd()}{page==='calendar'&&renderCalendar()}{page==='attendance'&&renderAttendance()}{page==='templates'&&renderTemplates()}{page==='settings'&&renderSettings()}</div>
+      <footer className="app-footer"><span>RPH SMART</span><span>Elegant Multi-Pastel Workspace · V1.3</span><span>Made for your practicum journey <Heart size={12}/></span></footer>
     </main>
     {notice&&<div className="toast"><CheckCircle2 size={17}/>{notice}<button onClick={()=>setNotice('')}><X size={15}/></button></div>}
     {authOpen&&<div className="modal-backdrop"><div className="auth-modal"><button className="modal-close" onClick={()=>setAuthOpen(false)}><X/></button><div className="auth-icon"><Cloud/></div><h2>{isSignup?'Daftar akaun':'Log masuk Firebase'}</h2><p>Data RPH Smart akan disegerakkan dengan akaun anda.</p><Field label="E-mel" value={email} onChange={setEmail} type="email"/><Field label="Kata laluan" value={password} onChange={setPassword} type="password"/><button className="btn primary full" onClick={signIn}>{isSignup?'Daftar akaun':'Log masuk'}</button><button className="text-button centered" onClick={()=>setIsSignup(!isSignup)}>{isSignup?'Sudah ada akaun? Log masuk':'Belum ada akaun? Daftar'}</button></div></div>}
   </div>;
+}
+
+function StudentAvatar({ seed, theme }: { seed: string; theme: AvatarTheme }) {
+  const hash = [...seed].reduce((value, char) => (value * 31 + char.charCodeAt(0)) >>> 0, 7);
+  const skins = ['#F2C7A5','#DFA77F','#F6D6B8','#B97855','#EBC09A','#D99B78'];
+  const hairs = ['#4B3029','#2D2528','#6B4637','#392B25','#8A5B3D','#26232A'];
+  const shirts = ['#7298C7','#C77FA5','#83B69A','#D5A45E','#8C82C5','#6FAEB3'];
+  const skin=skins[hash%skins.length], hair=hairs[Math.floor(hash/7)%hairs.length], shirt=shirts[Math.floor(hash/13)%shirts.length];
+  const index = hash; const hijab=hash%9===1||hash%11===4||hash%13===7, style=Math.floor(hash/17)%3;
+  return <svg className={`student-avatar-svg avatar-${theme}`} viewBox="0 0 92 88" role="img" aria-label="Ilustrasi murid kartun"><ellipse cx="46" cy="82" rx="27" ry="4" fill="#5F5870" opacity=".12"/><path d="M17 87 Q18 62 46 61 Q74 62 75 87Z" fill={shirt}/><path d="M37 64 L46 74 L55 64" fill="#fff" opacity=".9"/>{hijab?<><path d="M17 43 Q13 7 46 5 Q79 7 75 43 L80 79 Q64 69 46 76 Q27 70 12 79Z" fill={index%2?'#9B8ACB':'#7CB9B0'}/><path d="M27 31 Q27 13 46 12 Q65 13 65 31 L64 53 Q58 68 46 68 Q34 68 28 53Z" fill={skin}/></>:<><path d={style===0?'M18 43 Q12 4 46 5 Q81 5 74 45 L69 63 Q60 54 58 42 L28 44 Q27 56 21 64Z':style===1?'M16 39 Q14 6 46 5 Q80 7 76 42 Q67 30 67 23 Q48 37 24 28Z':'M18 42 Q13 7 46 6 Q78 8 75 43 L71 57 Q62 48 65 38 Q44 49 25 38 L22 57Z'} fill={hair}/><ellipse cx="46" cy="40" rx="24" ry="28" fill={skin}/><path d="M23 33 Q22 12 46 10 Q68 12 69 33 Q59 25 54 22 Q39 33 23 33Z" fill={hair}/></>}<ellipse cx="37" cy="42" rx="2.7" ry="3.5" fill="#302832"/><ellipse cx="55" cy="42" rx="2.7" ry="3.5" fill="#302832"/><circle cx="38" cy="41" r=".8" fill="#fff"/><circle cx="56" cy="41" r=".8" fill="#fff"/><path d="M41 54 Q46 58 51 54" fill="none" stroke="#B96669" strokeWidth="2" strokeLinecap="round"/><circle cx="29" cy="51" r="4" fill="#E98D94" opacity=".35"/><circle cx="63" cy="51" r="4" fill="#E98D94" opacity=".35"/>{theme==='anime'&&<path d="M30 34 Q37 27 43 34 M49 34 Q56 27 62 34" fill="none" stroke={hair} strokeWidth="2.2"/>}{theme==='storybook'&&<path d="M19 20 Q46 -1 73 20" fill="none" stroke="#E8C68A" strokeWidth="3"/>}{theme==='clay'&&<ellipse cx="46" cy="40" rx="28" ry="31" fill="none" stroke="#fff" strokeWidth="2" opacity=".45"/>}{theme==='chibi'&&<circle cx="69" cy="17" r="4" fill="#F2B6CE"/>}</svg>;
 }
 
 function CalendarGrid({ year, month, events, onPick, large = false }: { year: number; month: number; events: CalendarEvent[]; onPick: (date: string) => void; large?: boolean }) {
@@ -393,7 +606,7 @@ function CalendarGrid({ year, month, events, onPick, large = false }: { year: nu
 
 function RphPreview({ rph }: { rph: Rph }) {
   const bm = rph.subject === 'Bahasa Melayu';
-  return <article className={`document-preview ${bm?'portrait':'landscape'}`}><h2>RANCANGAN PENGAJARAN HARIAN</h2>{bm ? <><div className="numbered-details">{[['1. Mata Pelajaran',rph.subject],['2. Tahun',`${rph.year} ${rph.className}`.trim()],['3. Bilangan Murid',`${rph.pupils} orang${rph.absent ? ` Tidak hadir: ${rph.absent}` : ''}`],['4. Tarikh',rph.date],['5. Hari',rph.day],['6. Masa',`${rph.startTime} – ${rph.endTime}`],['7. Tema',rph.theme],['8. Tajuk',rph.topic],['9. Kemahiran Fokus',rph.focus]].map(([a,b])=><div key={a}><b>{a}</b><span>: {b||'________________'}</span></div>)}</div>{[['10. Standard Kandungan',rph.standardContent],['11. Standard Pembelajaran',rph.standardLearning],['12. Objektif Pembelajaran',rph.objectives],['13. Sistem Bahasa',rph.languageSystem],['14. Pengisian Kurikulum (EMK)',rph.curriculum],['15. Strategi Pengajaran dan Pembelajaran',rph.strategies],['17. Pengetahuan Sedia Ada',rph.priorKnowledge]].map(([a,b])=><section className="doc-section" key={a}><b>{a}</b><p>{b||'........................................................'}</p></section>)}<b>16. Bahan Bantu Mengajar</b><table><thead><tr><th>Bil.</th><th>Perkara</th><th>Kuantiti</th></tr></thead><tbody>{rph.aids.map((a,i)=><tr key={i}><td>{i+1}</td><td>{a.item||' '}</td><td>{a.quantity}</td></tr>)}</tbody></table><b>18. Jadual Langkah PdP</b><table><thead><tr><th>Langkah/Masa</th><th>Isi Pelajaran</th><th>Aktiviti PdP</th><th>Catatan</th></tr></thead><tbody>{rph.steps.map((s,i)=><tr key={i}><td>{s.phase}<br/>{s.time}</td><td>{s.content}</td><td>{s.activity}</td><td>{s.notes}</td></tr>)}</tbody></table></> : <><table><tbody><tr><th>MATA PELAJARAN</th><td>{rph.subject}</td><th>TARIKH (HARI) & MASA</th><td>{rph.date} ({rph.day})<br/>{rph.startTime} – {rph.endTime}</td></tr><tr><th>KELAS</th><td>{rph.className||rph.year}</td><th>BILANGAN MURID</th><td>{rph.pupils}</td></tr><tr><th>BIDANG</th><td>{rph.field}</td><th>AKTIVITI</th><td>{rph.activity}</td></tr><tr><th>UNIT</th><td>{rph.unit}</td><th>TAJUK</th><td>{rph.topic}</td></tr></tbody></table><section className="doc-section"><b>STANDARD KANDUNGAN</b><p>{rph.standardContent}</p></section><section className="doc-section"><b>STANDARD PEMBELAJARAN</b><p>{rph.standardLearning}</p></section><section className="doc-section"><b>OBJEKTIF PEMBELAJARAN</b><p>{rph.objectives}</p></section><table><thead><tr><th>LANGKAH / MASA</th><th>ILUSTRASI</th><th>CADANGAN PELAKSANAAN PdP</th><th>CATATAN</th></tr></thead><tbody>{rph.steps.map((s,i)=><tr key={i}><td>{s.phase}<br/>{s.time}</td><td>{s.illustration}</td><td>{s.activity||s.content}</td><td>{s.notes}</td></tr>)}</tbody></table></> }<section className="doc-section"><b>Refleksi</b><p>{rph.reflection}</p></section><section className="doc-section"><b>Kekuatan</b><p>{rph.strengths}</p><b>Kelemahan</b><p>{rph.weaknesses}</p><b>Cadangan Penambahbaikan</b><p>{rph.improvements}</p><b>Ulasan Guru Pembimbing / Pensyarah Penyelia</b><p>{rph.supervisor}</p></section></article>;
+  return <article className={`document-preview ${bm?'portrait':'landscape'}`}><h2>RANCANGAN PENGAJARAN HARIAN</h2>{bm ? <><div className="numbered-details">{[['1. Mata Pelajaran',rph.subject],['2. Tahun',`${rph.year} ${rph.className}`.trim()],['3. Bilangan Murid',`${rph.pupils} orang${rph.absent ? ` Tidak hadir: ${rph.absent}` : ''}`],['4. Tarikh',rph.date],['5. Hari',rph.day],['6. Masa',`${rph.startTime} – ${rph.endTime}`],['7. Tema',rph.theme],['8. Tajuk',rph.topic],['9. Kemahiran Fokus',rph.focus]].map(([a,b])=><div key={a}><b>{a}</b><span>: {b||'________________'}</span></div>)}</div>{[['10. Standard Kandungan',rph.standardContent],['11. Standard Pembelajaran',rph.standardLearning],['12. Objektif Pembelajaran',rph.objectives],['13. Sistem Bahasa',rph.languageSystem],['14. Pengisian Kurikulum (EMK)',rph.curriculum],['15. Strategi Pengajaran dan Pembelajaran',rph.strategies],['17. Pengetahuan Sedia Ada',rph.priorKnowledge]].map(([a,b])=><section className="doc-section" key={a}><b>{a}</b><p>{b||'........................................................'}</p></section>)}<b>16. Bahan Bantu Mengajar</b><table><thead><tr><th>Bil.</th><th>Perkara</th><th>Kuantiti</th></tr></thead><tbody>{(rph.aids.filter(a=>a.item.trim()||a.quantity.trim()).length ? rph.aids.filter(a=>a.item.trim()||a.quantity.trim()) : [{item:'Tidak dinyatakan',quantity:'-'}]).map((a,i)=><tr key={i}><td>{a.item==='Tidak dinyatakan'?'-':i+1}</td><td>{a.item||' '}</td><td>{a.quantity}</td></tr>)}</tbody></table><b>18. Jadual Langkah PdP</b><table><thead><tr><th>Langkah/Masa</th><th>Isi Pelajaran</th><th>Aktiviti PdP</th><th>Catatan</th></tr></thead><tbody>{rph.steps.map((s,i)=><tr key={i}><td>{s.phase}<br/>{s.time}</td><td>{s.content}</td><td>{s.activity}</td><td>{s.notes}</td></tr>)}</tbody></table></> : <><table><tbody><tr><th>MATA PELAJARAN</th><td>{rph.subject}</td><th>TARIKH (HARI) & MASA</th><td>{rph.date} ({rph.day})<br/>{rph.startTime} – {rph.endTime}</td></tr><tr><th>KELAS</th><td>{rph.className||rph.year}</td><th>BILANGAN MURID</th><td>{rph.pupils}</td></tr><tr><th>BIDANG</th><td>{rph.field}</td><th>AKTIVITI</th><td>{rph.activity}</td></tr><tr><th>UNIT</th><td>{rph.unit}</td><th>TAJUK</th><td>{rph.topic}</td></tr></tbody></table><section className="doc-section"><b>STANDARD KANDUNGAN</b><p>{rph.standardContent}</p></section><section className="doc-section"><b>STANDARD PEMBELAJARAN</b><p>{rph.standardLearning}</p></section><section className="doc-section"><b>OBJEKTIF PEMBELAJARAN</b><p>{rph.objectives}</p></section><table><thead><tr><th>LANGKAH / MASA</th><th>ILUSTRASI</th><th>CADANGAN PELAKSANAAN PdP</th><th>CATATAN</th></tr></thead><tbody>{rph.steps.map((s,i)=><tr key={i}><td>{s.phase}<br/>{s.time}</td><td>{s.illustration}</td><td>{s.activity||s.content}</td><td>{s.notes}</td></tr>)}</tbody></table></> }<section className="doc-section"><b>Refleksi</b><p>{rph.reflection}</p></section><section className="doc-section"><b>Kekuatan</b><p>{rph.strengths}</p><b>Kelemahan</b><p>{rph.weaknesses}</p><b>Cadangan Penambahbaikan</b><p>{rph.improvements}</p><b>Ulasan Guru Pembimbing / Pensyarah Penyelia</b><p>{rph.supervisor}</p></section></article>;
 }
 function KokoPreview({ item }: { item: Koko }) { return <article className="document-preview landscape"><h2>RANCANGAN PENGAJARAN HARIAN KOKURIKULUM</h2><div className="numbered-details">{[['Mata Pelajaran',item.type],['Unit / Pasukan',item.unit],['Kelas',item.className],['Bilangan Murid',item.pupils],['Tarikh',item.date],['Masa',item.time],['Tempat',item.place],['Tajuk',item.topic],['Objektif Pembelajaran',item.objectives],['Pengetahuan Sedia Ada',item.priorKnowledge],['Kemahiran Insaniah',item.softSkills],['Nilai',item.values],['Bahan Bantu Mengajar',item.aids]].map(([a,b])=><div key={a}><b>{a}</b><span>: {b||'________________'}</span></div>)}</div><table><thead><tr><th>Langkah / Masa</th><th>Isi Pelajaran</th><th>Aktiviti PdP</th><th>Catatan (Nilai / BBM)</th></tr></thead><tbody>{item.steps.map((s,i)=><tr key={i}><td>{s.phase}<br/>{s.time}</td><td>{s.content}</td><td>{s.activity}</td><td>{s.notes}</td></tr>)}</tbody></table><section className="doc-section"><b>REFLEKSI PELAJAR</b><p>{item.reflection}</p><b>ULASAN PENSYARAH PENYELIA / GURU PEMBIMBING</b><p>{item.supervisor}</p></section></article>; }
 function JournalPreview({ item }: { item: Journal }) { return <article className="document-preview portrait"><h2>JURNAL REFLEKTIF MINGGUAN PRAKTIKUM</h2><div className="numbered-details"><div><b>Minggu Praktikum</b><span>: {item.week}</span></div><div><b>Tarikh</b><span>: {item.date}</span></div><div><b>Tajuk Jurnal</b><span>: {item.title}</span></div></div>{[['1. Isu Yang Difokuskan',item.issue],['2. Analisis Isu Yang Difokuskan (Punca dan Kesan Isu)',item.analysis],['3. Kajian Lampau (Literature Review) Terhadap Isu',item.literature],['4. Cadangan dan Idea Penyelesaian Masalah',item.solution],['5. Tempoh Masa Penyelesaian',item.duration],['6. Tindakan Susulan',item.followUp],['7. Tarikh Tindakan Susulan Dilaksanakan',item.followUpDate],['8. Keberkesanan Langkah Yang Dicadangkan',item.effectiveness],['9. Kesimpulan / Refleksi',item.conclusion],['Rujukan',item.references]].map(([a,b])=><section className="doc-section" key={a}><b>{a}</b><p>{b||'........................................................................'}</p></section>)}</article>; }

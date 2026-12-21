@@ -1,22 +1,79 @@
-import { initializeApp, getApps } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { collection, deleteDoc, doc, getDocs, getFirestore, setDoc, writeBatch } from 'firebase/firestore';
+import { deleteApp, getApps, initializeApp, type FirebaseApp, type FirebaseOptions } from 'firebase/app';
+import { createUserWithEmailAndPassword, getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, type Auth, type User } from 'firebase/auth';
+import { collection, doc, getDocs, getFirestore, setDoc, writeBatch, type Firestore } from 'firebase/firestore';
 import type { AppData } from './types';
 
-const env = import.meta.env;
-const ready = Boolean(env.VITE_FIREBASE_API_KEY && env.VITE_FIREBASE_PROJECT_ID && env.VITE_FIREBASE_APP_ID);
-const app = ready ? (getApps()[0] ?? initializeApp({
-  apiKey: env.VITE_FIREBASE_API_KEY,
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: env.VITE_FIREBASE_APP_ID,
-})) : null;
+export type FirebaseWebConfig = {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  storageBucket: string;
+  messagingSenderId: string;
+  appId: string;
+};
 
-export const firebaseReady = ready;
-export const auth = app ? getAuth(app) : null;
-export const db = app ? getFirestore(app) : null;
+export const FIREBASE_CONFIG_KEY = 'rph-smart-firebase-config-v1';
+const APP_NAME = 'rph-smart-user-app';
+
+export function readFirebaseConfig(): FirebaseWebConfig {
+  try {
+    const value = JSON.parse(localStorage.getItem(FIREBASE_CONFIG_KEY) || '{}');
+    return {
+      apiKey: value.apiKey || '', authDomain: value.authDomain || '', projectId: value.projectId || '',
+      storageBucket: value.storageBucket || '', messagingSenderId: value.messagingSenderId || '', appId: value.appId || '',
+    };
+  } catch {
+    return { apiKey: '', authDomain: '', projectId: '', storageBucket: '', messagingSenderId: '', appId: '' };
+  }
+}
+
+export function isFirebaseConfigComplete(config: FirebaseWebConfig) {
+  return Boolean(config.apiKey.trim() && config.authDomain.trim() && config.projectId.trim() && config.appId.trim());
+}
+
+export let firebaseApp: FirebaseApp | null = null;
+export let auth: Auth | null = null;
+export let db: Firestore | null = null;
+export let firebaseReady = false;
+
+export function initializeFirebaseConfig(config: FirebaseWebConfig) {
+  if (!isFirebaseConfigComplete(config)) throw new Error('Lengkapkan sekurang-kurangnya API Key, Auth Domain, Project ID dan App ID Firebase.');
+  const options: FirebaseOptions = {
+    apiKey: config.apiKey.trim(), authDomain: config.authDomain.trim(), projectId: config.projectId.trim(),
+    storageBucket: config.storageBucket.trim() || undefined,
+    messagingSenderId: config.messagingSenderId.trim() || undefined,
+    appId: config.appId.trim(),
+  };
+  const existing = getApps().find(app => app.name === APP_NAME);
+  let appInstance: FirebaseApp;
+  if (existing) {
+    const same = existing.options.apiKey === options.apiKey && existing.options.projectId === options.projectId && existing.options.appId === options.appId;
+    if (!same) throw new Error('Konfigurasi Firebase berbeza daripada sesi aktif. Simpan tetapan dan muat semula website sebelum menukar projek.');
+    appInstance = existing;
+  } else {
+    appInstance = initializeApp(options, APP_NAME);
+  }
+  firebaseApp = appInstance;
+  auth = getAuth(appInstance);
+  db = getFirestore(appInstance);
+  firebaseReady = true;
+  return { app: firebaseApp, auth, db };
+}
+
+export function clearFirebaseConfig() {
+  const existing = getApps().find(app => app.name === APP_NAME);
+  if (existing) void deleteApp(existing);
+  firebaseApp = null; auth = null; db = null; firebaseReady = false;
+  localStorage.removeItem(FIREBASE_CONFIG_KEY);
+}
+
+// Initialize from this browser's own configuration, if the teacher has already saved it.
+try {
+  const saved = readFirebaseConfig();
+  if (isFirebaseConfigComplete(saved)) initializeFirebaseConfig(saved);
+} catch (error) {
+  console.warn('Firebase belum dapat dimulakan:', error);
+}
 
 const collections = [
   ['rph', 'rph'], ['koko', 'koko'], ['journals', 'journals'],
@@ -40,7 +97,6 @@ export async function loadCloudData(uid: string): Promise<Partial<AppData> | nul
 
 export async function saveCloudData(uid: string, payload: AppData) {
   if (!db) return;
-  // Store each RPH, journal, class and calendar item separately to avoid a single large Firestore document.
   for (const [key, collectionName] of collections) {
     const items = (payload as any)[key] as Array<{ id: string }>;
     const ref = collection(db, 'users', uid, collectionName);
@@ -53,3 +109,6 @@ export async function saveCloudData(uid: string, payload: AppData) {
   }
   await setDoc(doc(db, 'users', uid, 'profile', 'main'), payload.profile);
 }
+
+export { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut };
+export type { User };

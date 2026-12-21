@@ -1,0 +1,24 @@
+# RPH Smart V1.3 – Penambahan
+
+## Kehadiran Murid
+- Modul baharu dalam sidebar dan Quick Access.
+- Kehadiran direkod mengikut kelas, subjek dan tarikh.
+- Peratus hadir dikira automatik apabila avatar murid ditanda hadir/tidak hadir.
+- Avatar murid ialah ilustrasi SVG kartun yang dijana secara setempat (bukan emoji), dengan empat gaya: Chibi Pastel, Storybook, 3D Clay dan Anime Pastel.
+- Avatar murid kekal konsisten berdasarkan ID/nama murid.
+- Susunan tempat duduk berbeza mengikut kelas dan boleh diubah dengan drag-and-drop.
+- Pelan tempat duduk boleh dimuat naik sebagai imej; imej dikecilkan dan dimampatkan sebelum disimpan dalam browser.
+- Rekod kehadiran dan susunan meja disimpan dalam localStorage browser dan dimasukkan dalam backup JSON.
+
+## Rekod PBD
+- Butang padam kelas dengan pengesahan; pemadaman turut membuang rekod PBD dan rekod kehadiran serta pelan meja kelas berkenaan pada browser.
+- Butang padam SP/tajuk pentaksiran yang dipilih.
+- Butang kosongkan TP individu untuk membuang tahap penguasaan yang tersalah klik tanpa membuang murid atau SP lain.
+- Klik butang TP yang telah dipilih juga masih boleh membatalkan pilihan.
+
+## Deployment
+- Kekal sebagai static React + Vite site untuk Cloudflare Pages Git integration.
+- Build command: `npm run build`
+- Output directory: `dist`
+- Tiada custom deploy command, Workers atau Cloudflare Secrets diperlukan.
+- Setiap guru masih memasukkan Firebase Web Config dan Gemini API Key masing-masing dalam browser.
