@@ -178,9 +178,26 @@ export default function App() {
         try {
           const cloud = await loadCloudData(current.uid);
           if (cloud) {
-            const next = { ...emptyData, ...cloud } as AppData;
+            // Merge countdown defaults with both local and cloud values. Firestore
+            // returns an empty array for an empty collection; that must not erase
+            // the two editable default countdown rows (Praktikum + Internship).
+            const localData = readLocal(current.uid);
+            const localCountdowns = Array.isArray(localData.countdowns) ? localData.countdowns : [];
+            const cloudCountdowns = Array.isArray(cloud.countdowns) ? cloud.countdowns : [];
+            const mergedCountdowns = emptyData.countdowns.map(defaultItem =>
+              cloudCountdowns.find(item => item.label === defaultItem.label)
+              || localCountdowns.find(item => item.label === defaultItem.label)
+              || defaultItem
+            );
+            const extraCountdowns = [...cloudCountdowns, ...localCountdowns].filter(item =>
+              !emptyData.countdowns.some(defaultItem => defaultItem.label === item.label)
+              && !mergedCountdowns.some(itemInList => itemInList.label === item.label)
+            );
+            const next = { ...emptyData, ...localData, ...cloud, countdowns: [...mergedCountdowns, ...extraCountdowns] } as AppData;
             setData(next);
             localStorage.setItem(storageKey(current.uid), JSON.stringify(next));
+            // Migrate the recovered/default countdown entries to Cloud Sync.
+            if (!cloudCountdowns.length) await saveCloudData(current.uid, next);
           } else {
             const accountData = readLocal(current.uid);
             setData(accountData);
