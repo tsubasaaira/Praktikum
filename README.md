@@ -75,3 +75,15 @@ Publish the included `firestore.rules` to each teacher's own Firebase project. T
 - AI also generates Sistem Bahasa, Pengisian Kurikulum/EMK, Strategi Pengajaran dan Pembelajaran, Pengetahuan Sedia Ada, lesson phases, content, teacher/student activities and relevant notes.
 - BBM is optional. If the teacher enters BBM items and quantities, Gemini uses those exact items in the activities and notes. If BBM is blank, Gemini avoids depending on specialised materials and does not invent a BBM list.
 - Generated content remains editable and must be checked by the teacher before saving.
+
+## Ciri tambahan praktikum
+
+**Dokumen Rujukan AI:** buka menu *Dokumen Rujukan AI*, pilih kategori DSKP/RPT/Buku Teks dan muat naik PDF, DOCX atau TXT. Teks yang berjaya diekstrak akan disimpan dan digunakan sebagai konteks AI apabila RPH dijana. PDF yang merupakan imej imbasan tanpa teks perlu diproses OCR terlebih dahulu.
+
+**Kumpulan:** buka menu *Kumpulan* untuk menamakan kumpulan, memuat naik logo, menyenaraikan ahli dan mengurus balang ganjaran. Koin boleh ditambah satu atau lima pada satu masa dan kapasiti boleh diubah.
+
+**Countdown:** dua kad countdown tersedia pada Dashboard. Tetapkan nama fasa, tarikh mula dan tarikh tamat mengikut jadual sebenar. Tarikh tidak dikunci dan boleh diedit.
+
+**Idea aktiviti RPH:** pada editor RPH, tambah pautan inspirasi atau gambar. Gemini boleh menganalisis gambar yang dimuat naik. Pautan disertakan sebagai rujukan teks; kandungan laman web tidak diambil secara automatik.
+
+Ciri data baharu disimpan bersama workspace setempat dan disegerakkan melalui Firebase apabila log masuk. Pastikan Firestore Rules yang dibekalkan dalam pakej ini dipasang pada projek Firebase anda.

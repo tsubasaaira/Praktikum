@@ -22,6 +22,15 @@ service cloud.firestore {
     match /users/{userId}/templates/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
+    match /users/{userId}/referenceDocs/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /users/{userId}/group/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /users/{userId}/countdowns/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
     match /users/{userId}/profile/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }

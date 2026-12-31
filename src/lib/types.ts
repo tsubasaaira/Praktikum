@@ -7,7 +7,7 @@ export type Rph = {
   field: string; unit: string; activity: string; standardContent: string; standardLearning: string;
   objectives: string; languageSystem: string; curriculum: string; strategies: string; priorKnowledge: string;
   steps: Step[]; aids: TeachingAid[]; reflection: string; strengths: string; weaknesses: string;
-  improvements: string; supervisor: string; createdAt: string; updatedAt: string;
+  improvements: string; supervisor: string; inspirationLinks?: string; inspirationImage?: string; createdAt: string; updatedAt: string;
 };
 export type Koko = {
   id: string; type: string; unit: string; className: string; pupils: string; date: string; time: string;
@@ -24,9 +24,12 @@ export type PbdAssessment = { id: string; title: string; sp: string; records: Re
 export type PbdClass = { id: string; name: string; subject: string; year: string; students: PbdStudent[]; assessments: PbdAssessment[]; updatedAt: string };
 export type CalendarEvent = { id: string; date: string; category: string; note: string; createdAt: string };
 export type TemplateGuide = { id: string; name: string; category: string; orientation: 'portrait' | 'landscape'; sections: string[]; tables: string[]; instructions: string; extractedText?: string };
-export type AppData = { rph: Rph[]; koko: Koko[]; journals: Journal[]; classes: PbdClass[]; events: CalendarEvent[]; templates: TemplateGuide[]; profile: { name: string; school: string; institute: string } };
+export type ReferenceDocument = { id: string; name: string; category: 'DSKP' | 'RPT' | 'Buku Teks' | 'Lain-lain'; text: string; addedAt: string };
+export type PracticumGroup = { name: string; logo: string; members: string[]; coins: number; capacity: number };
+export type CountdownItem = { label: string; startDate: string; endDate: string };
+export type AppData = { rph: Rph[]; koko: Koko[]; journals: Journal[]; classes: PbdClass[]; events: CalendarEvent[]; templates: TemplateGuide[]; profile: { name: string; school: string; institute: string }; referenceDocs?: ReferenceDocument[]; group?: PracticumGroup; countdowns?: CountdownItem[] };
 
 export const emptyData: AppData = {
   rph: [], koko: [], journals: [], classes: [], events: [], templates: [],
-  profile: { name: '', school: '', institute: '' },
+  profile: { name: '', school: '', institute: '' }, referenceDocs: [], group: { name: 'Kumpulan Saya', logo: '', members: [], coins: 0, capacity: 100 }, countdowns: [{ label: 'Praktikum', startDate: '', endDate: '' }, { label: 'Internship', startDate: '', endDate: '' }],
 };

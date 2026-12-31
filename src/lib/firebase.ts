@@ -77,7 +77,7 @@ try {
 
 const collections = [
   ['rph', 'rph'], ['koko', 'koko'], ['journals', 'journals'],
-  ['classes', 'pbdClasses'], ['events', 'calendarEvents'], ['templates', 'templates'],
+  ['classes', 'pbdClasses'], ['events', 'calendarEvents'], ['templates', 'templates'], ['referenceDocs', 'referenceDocs'],
 ] as const;
 
 export async function loadCloudData(uid: string): Promise<Partial<AppData> | null> {
@@ -92,13 +92,19 @@ export async function loadCloudData(uid: string): Promise<Partial<AppData> | nul
   const profileSnap = await getDocs(collection(db, 'users', uid, 'profile'));
   payload.profile = profileSnap.docs[0]?.data() || { name: '', school: '', institute: '' };
   if (!profileSnap.empty) hasCloudData = true;
+  const groupSnap = await getDocs(collection(db, 'users', uid, 'group'));
+  payload.group = groupSnap.docs[0]?.data() || undefined;
+  if (!groupSnap.empty) hasCloudData = true;
+  const countdownSnap = await getDocs(collection(db, 'users', uid, 'countdowns'));
+  payload.countdowns = countdownSnap.docs.map(item => item.data());
+  if (!countdownSnap.empty) hasCloudData = true;
   return hasCloudData ? payload : null;
 }
 
 export async function saveCloudData(uid: string, payload: AppData) {
   if (!db) return;
   for (const [key, collectionName] of collections) {
-    const items = (payload as any)[key] as Array<{ id: string }>;
+    const items = ((payload as any)[key] || []) as Array<{ id: string }>;
     const ref = collection(db, 'users', uid, collectionName);
     const existing = await getDocs(ref);
     const incomingIds = new Set(items.map(item => item.id));
@@ -108,6 +114,13 @@ export async function saveCloudData(uid: string, payload: AppData) {
     await batch.commit();
   }
   await setDoc(doc(db, 'users', uid, 'profile', 'main'), payload.profile);
+  if (payload.group) await setDoc(doc(db, 'users', uid, 'group', 'main'), payload.group);
+  const countdownRef = collection(db, 'users', uid, 'countdowns');
+  const existingCountdowns = await getDocs(countdownRef);
+  const countdownBatch = writeBatch(db);
+  existingCountdowns.docs.forEach(item => countdownBatch.delete(item.ref));
+  (payload.countdowns || []).forEach((item, index) => countdownBatch.set(doc(db!, 'users', uid, 'countdowns', `phase-${index + 1}`), item));
+  await countdownBatch.commit();
 }
 
 export { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut };

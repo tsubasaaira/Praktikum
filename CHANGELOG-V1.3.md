@@ -22,3 +22,12 @@
 - Output directory: `dist`
 - Tiada custom deploy command, Workers atau Cloudflare Secrets diperlukan.
 - Setiap guru masih memasukkan Firebase Web Config dan Gemini API Key masing-masing dalam browser.
+
+## Penambahbaikan praktikum — versi tambahan
+
+- Dashboard countdown untuk Praktikum dan Internship dengan tarikh mula/tamat yang boleh diubah.
+- Section Kumpulan: nama, logo bergambar, senarai ahli dan balang koin dengan kapasiti boleh laras.
+- Section Dokumen Rujukan AI: ekstrak teks daripada PDF, DOCX dan TXT untuk DSKP, RPT dan buku teks; kandungan dihantar sebagai konteks ketika AI menjana RPH.
+- Editor RPH menerima pautan inspirasi dan gambar rujukan; imej dihantar kepada Gemini sebagai input visual.
+- Penyegerakan Firebase dan Firestore Rules diperluas untuk dokumen rujukan, kumpulan dan countdown.
+- Nota had: PDF imbasan tanpa lapisan teks tidak dapat diekstrak oleh pembaca PDF terbina dalam; perlu OCR terlebih dahulu. Pautan web disimpan sebagai konteks URL, bukan diambil dan dibaca secara automatik.
