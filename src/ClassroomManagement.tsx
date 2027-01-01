@@ -53,7 +53,7 @@ export default function ClassroomManagement({ classes }: { classes: PbdClass[] }
   const [remaining, setRemaining] = useState(300);
   const [running, setRunning] = useState(false);
   const [timerTheme, setTimerTheme] = useState(prefs.timerTheme || 'space');
-  const [soundOn, setSoundOn] = useState(prefs.soundOn ?? true);
+  const [soundOn, setSoundOn] = useState<boolean>(prefs.soundOn ?? true);
   const [wheelWinner, setWheelWinner] = useState('');
   const [wheelBusy, setWheelBusy] = useState(false);
   const [noRepeat, setNoRepeat] = useState(prefs.noRepeat ?? true);
