@@ -31,3 +31,10 @@
 - Editor RPH menerima pautan inspirasi dan gambar rujukan; imej dihantar kepada Gemini sebagai input visual.
 - Penyegerakan Firebase dan Firestore Rules diperluas untuk dokumen rujukan, kumpulan dan countdown.
 - Nota had: PDF imbasan tanpa lapisan teks tidak dapat diekstrak oleh pembaca PDF terbina dalam; perlu OCR terlebih dahulu. Pautan web disimpan sebagai konteks URL, bukan diambil dan dibaca secara automatik.
+
+## Penambahbaikan Kehadiran Murid – Avatar Clipart
+- Menggantikan avatar SVG rawak dengan lapan ilustrasi PNG daripada `clipart_murid_website.zip`.
+- Avatar awal dipilih secara automatik berdasarkan nama pertama (anggaran nama lazim); nama yang tidak dikenal pasti menggunakan pilihan deterministik.
+- Guru boleh menukar avatar setiap murid secara individu melalui menu Avatar di bawah gambar.
+- Pilihan avatar disimpan mengikut kelas dalam storan kehadiran browser dan kekal selepas refresh pada browser/peranti yang sama.
+- Avatar murid tidak mengubah data kehadiran.
