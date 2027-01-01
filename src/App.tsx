@@ -4,14 +4,15 @@ import {
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cloud, FilePlus2,
   FileText, GraduationCap, Heart, LayoutDashboard, LogIn, LogOut, Menu, MessageCircle,
   NotebookPen, Palette, Plus, Search, Settings, Sparkles, Target, Trash2, Upload, Users,
-  WandSparkles, X, Zap, Armchair, ImagePlus, Save, GripVertical,
+  WandSparkles, X, Zap, Armchair, ImagePlus, Save, GripVertical, Timer, Dices,
 } from 'lucide-react';
-import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut, type User, isFirebaseConfigComplete, readFirebaseConfig, FIREBASE_CONFIG_KEY, type FirebaseWebConfig, auth, firebaseReady, loadCloudData, saveCloudData } from './lib/firebase';
+import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut, type User, readFirebaseConfig, auth, firebaseReady, loadCloudData, saveCloudData } from './lib/firebase';
 import mammoth from 'mammoth';
 import * as pdfjs from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { askAI, getAiStatus, readGeminiApiKey, readGeminiModel, saveGeminiSettings, testGeminiConnection, DEFAULT_GEMINI_MODEL } from './lib/ai';
 import { exportJournalWord, exportKokoWord, exportPbdCsv, exportRphWord } from './lib/export';
+import ClassroomManagement from './ClassroomManagement';
 import { emptyData, type AppData, type CalendarEvent, type Journal, type Koko, type PbdAssessment, type PbdClass, type Rph, type Step, type Subject, type TemplateGuide } from './lib/types';
 
 (pdfjs as any).GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -84,6 +85,7 @@ const navItems = [
   { id: 'attendance', label: 'Kehadiran Murid', icon: CalendarCheck, tone: 'purple' },
   { id: 'references', label: 'Dokumen Rujukan AI', icon: FileText, tone: 'blue' },
   { id: 'group', label: 'Kumpulan', icon: Users, tone: 'peach' },
+  { id: 'classroom', label: 'Pengurusan Kelas', icon: Timer, tone: 'mint' },
 ];
 const categoryColors: Record<string, string> = { 'Pengajaran': 'blue', 'Aktiviti Sekolah': 'peach', 'Kokurikulum': 'pink', 'Mesyuarat': 'purple', 'Peribadi': 'mint', 'Lain-lain': 'yellow' };
 
@@ -123,11 +125,9 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [aiStatus, setAiStatus] = useState({ gemini: Boolean(readGeminiApiKey()) });
-  const [firebaseConfig, setFirebaseConfig] = useState<FirebaseWebConfig>(readFirebaseConfig);
-  const [firebaseConfigured, setFirebaseConfigured] = useState(firebaseReady);
+  const firebaseConfigured = firebaseReady;
   const [geminiApiKey, setGeminiApiKey] = useState(readGeminiApiKey);
   const [geminiModel, setGeminiModel] = useState(readGeminiModel);
-  const [testingFirebase, setTestingFirebase] = useState(false);
   const [testingGemini, setTestingGemini] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
@@ -451,26 +451,6 @@ export default function App() {
     } catch { setNotice('Imej tidak dapat diproses. Cuba fail JPG atau PNG yang lain.'); }
   };
 
-  const saveFirebaseSettings = () => {
-    if (!isFirebaseConfigComplete(firebaseConfig)) { setNotice('Lengkapkan Firebase API Key, Auth Domain, Project ID dan App ID.'); return; }
-    localStorage.setItem(FIREBASE_CONFIG_KEY, JSON.stringify(firebaseConfig));
-    setNotice('Konfigurasi Firebase disimpan dalam browser. Memuat semula sambungan…');
-    window.setTimeout(() => window.location.reload(), 500);
-  };
-  const testFirebaseSettings = async () => {
-    if (!isFirebaseConfigComplete(firebaseConfig)) { setNotice('Lengkapkan Firebase API Key, Auth Domain, Project ID dan App ID dahulu.'); return; }
-    setTestingFirebase(true);
-    try {
-      const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=${encodeURIComponent(firebaseConfig.apiKey.trim())}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: 'rph-smart-connection-test@example.com', continueUri: window.location.origin }),
-      });
-      const result: any = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result?.error?.message || `Firebase Auth gagal (${response.status}).`);
-      setNotice('Sambungan Firebase Authentication berjaya. Firestore akan diuji selepas anda log masuk.');
-    } catch (error: any) { setNotice(error.message || 'Tidak dapat menghubungi Firebase.'); }
-    finally { setTestingFirebase(false); }
-  };
   const saveGemini = () => {
     if (!geminiApiKey.trim()) { setNotice('Masukkan Gemini API Key dahulu.'); return; }
     saveGeminiSettings(geminiApiKey, geminiModel);
@@ -619,15 +599,8 @@ export default function App() {
   const renderGroup = () => {const groups=data.groups?.length?data.groups:(data.group?[data.group]:[]);const selected=groups.find(g=>g.id===activeGroupId)||groups[0];const group=selected||{id:'',className:'',name:'',logo:'',members:[],coins:0,capacity:100};const updateGroup=(patch:Partial<typeof group>)=>{const updated=groups.map(g=>g.id===group.id?{...g,...patch}:g);commit({...data,groups:updated,group:updated[0]});};const pct=Math.min(100,Math.round(group.coins/Math.max(1,group.capacity)*100));return <><SectionTitle eyebrow="RUANG KOLABORASI" title="Kumpulan & Ganjaran" description="Urus beberapa kumpulan mengikut kelas. Setiap kumpulan mempunyai ahli dan tabung koin tersendiri."/><div className="panel group-manager"><div className="group-create"><Field label="Nama kumpulan baharu" value={newGroupName} onChange={setNewGroupName} placeholder="Contoh: Kumpulan Kristal"/><Field label="Kelas" value={newGroupClass} onChange={setNewGroupClass} placeholder="Contoh: Tahun 5 Setia"/><button className="btn primary" onClick={()=>{if(!newGroupName.trim())return;const g={id:makeId(),className:newGroupClass.trim(),name:newGroupName.trim(),logo:'',members:[],coins:0,capacity:100};const next=[...groups,g];commit({...data,groups:next,group:next[0]});setActiveGroupId(g.id);setNewGroupName('');setNewGroupClass('');}}>＋ Cipta kumpulan</button></div><div className="group-tabs">{groups.map(g=><button key={g.id} className={`group-tab ${g.id===group.id?'active':''}`} onClick={()=>setActiveGroupId(g.id)}><b>{g.name}</b><small>{g.className||'Kelas belum ditetapkan'}</small></button>)}</div></div>{groups.length===0?<div className="panel">Belum ada kumpulan. Cipta kumpulan pertama di atas.</div>:<div className="group-layout"><div className="panel"><div className="group-identity"><div className="group-logo">{group.logo?<img src={group.logo} alt="Logo kumpulan"/>:<Users size={34}/>}</div><div><h3>{group.name}</h3><small>{group.className||'Kelas belum ditetapkan'}</small></div></div><Field label="Nama kumpulan" value={group.name} onChange={v=>updateGroup({name:v})}/><Field label="Kelas" value={group.className} onChange={v=>updateGroup({className:v})}/><label className="upload-box"><ImagePlus size={19}/> Upload / tukar logo kumpulan<span>PNG, JPG atau WEBP</span><input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const f=e.target.files?.[0];if(!f)return;const reader=new FileReader();reader.onload=()=>updateGroup({logo:String(reader.result||'')});reader.readAsDataURL(f);}}/></label><h3>Ahli kumpulan</h3><Field label="Tambah nama ahli (satu nama setiap baris)" value={newGroupMembers} onChange={setNewGroupMembers} type="textarea" rows={3} placeholder="Nama ahli 1&#10;Nama ahli 2"/><button className="btn primary" onClick={()=>{const names=newGroupMembers.split('\n').map(x=>x.trim()).filter(Boolean);if(!names.length)return;updateGroup({members:[...group.members,...names]});setNewGroupMembers('');}}>＋ Tambah ahli</button><div className="member-list">{group.members.map((m,i)=><div className="member-row" key={`${m}-${i}`}><span className="avatar">{m.slice(0,1).toUpperCase()}</span><b>{m}</b><button className="icon-btn danger" onClick={()=>updateGroup({members:group.members.filter((_,j)=>j!==i)})}><Trash2 size={14}/></button></div>)}</div><button className="btn secondary" onClick={()=>{if(confirm('Padam kumpulan ini?')){const next=groups.filter(g=>g.id!==group.id);commit({...data,groups:next,group:next[0]});setActiveGroupId(next[0]?.id||'');}}}>Padam kumpulan</button></div><div className="panel jar-panel"><div className="jar-heading"><div><span className="panel-icon peach"><Heart size={18}/></span><h3>Balang Ganjaran</h3><p>Koin untuk {group.name}.</p></div><strong>{pct}%</strong></div><div className="jar-visual"><div className="jar-fill" style={{height:`${pct}%`}}/><div className="jar-count">{group.coins} / {group.capacity}<small>KOIN</small></div></div><div className="form-grid two"><Field label="Koin semasa" type="number" value={String(group.coins)} onChange={v=>updateGroup({coins:Math.max(0,Number(v)||0)})}/><Field label="Kapasiti balang" type="number" value={String(group.capacity)} onChange={v=>updateGroup({capacity:Math.max(1,Number(v)||1)})}/></div><div className="button-row"><button className="btn primary" onClick={()=>updateGroup({coins:group.coins+1})}>＋ 1 koin</button><button className="btn secondary" onClick={()=>updateGroup({coins:group.coins+5})}>＋ 5 koin</button><button className="btn secondary" onClick={()=>updateGroup({coins:0})}>Kosongkan balang</button></div>{group.coins>=group.capacity&&<div className="note-strip"><CheckCircle2 size={16}/> Tahniah! Balang ganjaran sudah penuh.</div>}</div></div>}</>;};
 
   const renderSettings = () => <><SectionTitle eyebrow="PREFERENCES" title="Tetapan & Backup" description="Setiap guru menggunakan Gemini API dan Firebase Project sendiri. Konfigurasi disimpan dalam browser ini sahaja."/><div className="settings-grid"><div className="panel"><div className="panel-heading"><div><span className="panel-icon blue"><GraduationCap size={19}/></span><div><h3>Profil Praktikum</h3><p>Maklumat untuk dokumen dan ruang kerja.</p></div></div></div><Field label="Nama guru pelatih" value={data.profile.name} onChange={v=>commit({...data,profile:{...data.profile,name:v}})} placeholder="Nama penuh"/><Field label="Sekolah praktikum" value={data.profile.school} onChange={v=>commit({...data,profile:{...data.profile,school:v}})} placeholder="Nama sekolah"/><Field label="IPG / Institusi" value={data.profile.institute} onChange={v=>commit({...data,profile:{...data.profile,institute:v}})} placeholder="Nama institusi"/></div>
-    <div className="panel"><div className="panel-heading"><div><span className="panel-icon mint"><Cloud size={19}/></span><div><h3>Firebase Project Sendiri</h3><p>Masukkan konfigurasi Web App daripada Firebase Console.</p></div></div><span className={`tag ${firebaseConfigured?'mint':'yellow'}`}>{firebaseConfigured?'Configured':'Belum dikonfigurasi'}</span></div>
-      <Field label="Firebase API Key" value={firebaseConfig.apiKey} onChange={v=>setFirebaseConfig(p=>({...p,apiKey:v}))} placeholder="AIza..." type="password"/>
-      <Field label="Auth Domain" value={firebaseConfig.authDomain} onChange={v=>setFirebaseConfig(p=>({...p,authDomain:v}))} placeholder="projek-anda.firebaseapp.com"/>
-      <Field label="Project ID" value={firebaseConfig.projectId} onChange={v=>setFirebaseConfig(p=>({...p,projectId:v}))} placeholder="nama-projek"/>
-      <Field label="Storage Bucket" value={firebaseConfig.storageBucket} onChange={v=>setFirebaseConfig(p=>({...p,storageBucket:v}))} placeholder="nama-projek.firebasestorage.app"/>
-      <Field label="Messaging Sender ID" value={firebaseConfig.messagingSenderId} onChange={v=>setFirebaseConfig(p=>({...p,messagingSenderId:v}))} placeholder="Nombor sender ID"/>
-      <Field label="App ID" value={firebaseConfig.appId} onChange={v=>setFirebaseConfig(p=>({...p,appId:v}))} placeholder="1:...:web:..."/>
-      <div className="button-row"><button className="btn secondary" onClick={testFirebaseSettings} disabled={testingFirebase}>{testingFirebase?'Menguji…':'Uji sambungan'}</button><button className="btn primary" onClick={saveFirebaseSettings}><Check size={15}/> Simpan Firebase</button></div>
-      <p className="muted small-note">Setiap guru perlu mengaktifkan Email/Password Authentication, menyediakan Firestore Database dan memasang Firestore Rules dalam projek masing-masing. Firebase Web Config bukan kata laluan; keselamatan data bergantung pada Rules.</p>
+    <div className="panel"><div className="panel-heading"><div><span className="panel-icon mint"><Cloud size={19}/></span><div><h3>Firebase Cloud Sync</h3><p>Konfigurasi Firebase telah disertakan dalam projek website.</p></div></div><span className={`tag ${firebaseConfigured?'mint':'yellow'}`}>{firebaseConfigured?'Configured':'Tidak tersedia'}</span></div>
+      <p className="muted small-note">Guru tidak perlu memasukkan konfigurasi Firebase setiap kali website dikemas kini atau dibuka pada peranti lain. Log masuk menggunakan akaun Firebase untuk menyegerakkan data. Keselamatan data dikawal melalui Firebase Authentication dan Firestore Security Rules.</p>
       {user ? <div className="provider-row"><span>Log masuk: {user.email}</span><button className="btn secondary" onClick={logout}><LogOut size={15}/> Log keluar</button></div> : <button className="btn primary full" onClick={()=>setAuthOpen(true)} disabled={!firebaseConfigured}><LogIn size={15}/> Log masuk / Daftar Firebase</button>}
     </div>
     <div className="panel"><div className="panel-heading"><div><span className="panel-icon lavender"><Sparkles size={19}/></span><div><h3>Gemini AI</h3><p>Gunakan API Key Gemini milik sendiri.</p></div></div><span className={`tag ${aiStatus.gemini?'mint':'yellow'}`}>{aiStatus.gemini?'Aktif':'Belum diset'}</span></div>
@@ -643,8 +616,8 @@ export default function App() {
     <aside className={`sidebar ${mobileNav?'open':''}`}><div className="brand"><div className="brand-icon"><BookOpen size={27}/><Sparkles size={12}/></div><div><b>RPH Smart</b><small>Practicum Workspace</small></div><button className="mobile-close" onClick={()=>setMobileNav(false)}><X size={18}/></button></div><div className="profile-chip"><div className="avatar">{(data.profile.name || user?.email || 'N').slice(0,1).toUpperCase()}</div><div><b>{data.profile.name || 'Ruang Kerja Guru'}</b><small>{user ? 'Firebase Cloud Sync' : 'Praktikum · Sekolah Rendah'}</small></div><ChevronDown size={15}/></div><div className="nav-label">MENU UTAMA</div><nav>{navItems.map(item=><button key={item.id} className={`nav-item ${page===item.id?'active':''}`} onClick={()=>go(item.id)}><span className={`nav-icon ${item.tone}`}><item.icon size={18}/></span>{item.label}{page===item.id&&<span className="nav-active-dot"/>}</button>)}</nav><div className="sidebar-bottom"><div className="sidebar-quote"><Sparkles size={16}/><b>Little steps, big progress.</b><small>Setiap catatan membawa anda lebih dekat kepada matlamat praktikum.</small></div><button className={`nav-item ${page==='settings'?'active':''}`} onClick={()=>go('settings')}><span className="nav-icon purple"><Settings size={18}/></span>Tetapan</button></div></aside>
     {mobileNav && <div className="mobile-scrim" onClick={()=>setMobileNav(false)}/>}
     <main className="main-area"><header className="topbar"><button className="mobile-menu" onClick={()=>setMobileNav(true)}><Menu/></button><div className="topbar-title"><div className="eyebrow">RPH SMART <span>/</span> WORKSPACE</div><h1>{page==='templates'?'Template & Analisis AI':pageTitle}</h1></div><div className="topbar-search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari RPH, jurnal, kelas atau aktiviti..."/></div><button className="top-icon" title="Notifikasi"><Bell size={18}/><i/></button><div className="top-date"><CalendarDays size={17}/><span>{new Date().toLocaleDateString('ms-MY',{weekday:'short',day:'numeric',month:'short',year:'numeric'})}</span></div><button className="top-profile" onClick={()=>go('settings')}><div className="avatar">{(data.profile.name||'N').slice(0,1).toUpperCase()}</div><span><b>{data.profile.name||'Guru Pelatih'}</b><small>{user?'Cloud Sync':'Praktikum'}</small></span><ChevronDown size={15}/></button></header>
-      <div className="page-content">{page==='dashboard'&&renderDashboard()}{page==='academic'&&renderAcademic()}{page==='koko'&&renderKoko()}{page==='journal'&&renderJournal()}{page==='pbd'&&renderPbd()}{page==='calendar'&&renderCalendar()}{page==='attendance'&&renderAttendance()}{page==='templates'&&renderTemplates()}{page==='references'&&renderReferences()}{page==='group'&&renderGroup()}{page==='settings'&&renderSettings()}</div>
-      <footer className="app-footer"><span>RPH SMART</span><span>Elegant Multi-Pastel Workspace · V1.3</span><span>Made for your practicum journey <Heart size={12}/></span></footer>
+      <div className="page-content">{page==='dashboard'&&renderDashboard()}{page==='academic'&&renderAcademic()}{page==='koko'&&renderKoko()}{page==='journal'&&renderJournal()}{page==='pbd'&&renderPbd()}{page==='calendar'&&renderCalendar()}{page==='attendance'&&renderAttendance()}{page==='templates'&&renderTemplates()}{page==='references'&&renderReferences()}{page==='group'&&renderGroup()}{page==='classroom'&&<ClassroomManagement classes={data.classes}/>}{page==='settings'&&renderSettings()}</div>
+      <footer className="app-footer"><span>RPH SMART</span><span>Elegant Multi-Pastel Workspace · V1.4</span><span>Made for your practicum journey <Heart size={12}/></span></footer>
     </main>
     {notice&&<div className="toast"><CheckCircle2 size={17}/>{notice}<button onClick={()=>setNotice('')}><X size={15}/></button></div>}
     {authOpen&&<div className="modal-backdrop"><div className="auth-modal"><button className="modal-close" onClick={()=>setAuthOpen(false)}><X/></button><div className="auth-icon"><Cloud/></div><h2>{isSignup?'Daftar akaun':'Log masuk Firebase'}</h2><p>Data RPH Smart akan disegerakkan dengan akaun anda.</p><Field label="E-mel" value={email} onChange={setEmail} type="email"/><Field label="Kata laluan" value={password} onChange={setPassword} type="password"/><button className="btn primary full" onClick={signIn}>{isSignup?'Daftar akaun':'Log masuk'}</button><button className="text-button centered" onClick={()=>setIsSignup(!isSignup)}>{isSignup?'Sudah ada akaun? Log masuk':'Belum ada akaun? Daftar'}</button></div></div>}

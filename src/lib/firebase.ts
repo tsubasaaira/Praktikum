@@ -12,19 +12,17 @@ export type FirebaseWebConfig = {
   appId: string;
 };
 
-export const FIREBASE_CONFIG_KEY = 'rph-smart-firebase-config-v1';
-const APP_NAME = 'rph-smart-user-app';
+const BUILT_IN_FIREBASE_CONFIG: FirebaseWebConfig = {
+  apiKey: 'AIzaSyA7PS-Z4YP8TLqBOsgVGdaqtrSb-XzGKb4',
+  authDomain: 'rph-smart-praktikum.firebaseapp.com',
+  projectId: 'rph-smart-praktikum',
+  storageBucket: 'rph-smart-praktikum.firebasestorage.app',
+  messagingSenderId: '687990825799',
+  appId: '1:687990825799:web:56b2247fb00276f988a262',
+};
 
 export function readFirebaseConfig(): FirebaseWebConfig {
-  try {
-    const value = JSON.parse(localStorage.getItem(FIREBASE_CONFIG_KEY) || '{}');
-    return {
-      apiKey: value.apiKey || '', authDomain: value.authDomain || '', projectId: value.projectId || '',
-      storageBucket: value.storageBucket || '', messagingSenderId: value.messagingSenderId || '', appId: value.appId || '',
-    };
-  } catch {
-    return { apiKey: '', authDomain: '', projectId: '', storageBucket: '', messagingSenderId: '', appId: '' };
-  }
+  return { ...BUILT_IN_FIREBASE_CONFIG };
 }
 
 export function isFirebaseConfigComplete(config: FirebaseWebConfig) {
@@ -64,7 +62,6 @@ export function clearFirebaseConfig() {
   const existing = getApps().find(app => app.name === APP_NAME);
   if (existing) void deleteApp(existing);
   firebaseApp = null; auth = null; db = null; firebaseReady = false;
-  localStorage.removeItem(FIREBASE_CONFIG_KEY);
 }
 
 // Initialize from this browser's own configuration, if the teacher has already saved it.

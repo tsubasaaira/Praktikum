@@ -38,3 +38,13 @@
 - Guru boleh menukar avatar setiap murid secara individu melalui menu Avatar di bawah gambar.
 - Pilihan avatar disimpan mengikut kelas dalam storan kehadiran browser dan kekal selepas refresh pada browser/peranti yang sama.
 - Avatar murid tidak mengubah data kehadiran.
+
+## V1.4 — Pengurusan Kelas
+- Menambah menu Pengurusan Kelas dengan enam alat: Pemasa Aktiviti, Roda Nama, Pembahagian Kumpulan, Penjaga Suasana Kelas, Dadu Interaktif dan Isyarat Fokus.
+- Pemasa menyediakan enam tema visual, masa pantas, masa tersuai, jeda, mula semula, skrin penuh dan bunyi amaran/tamat.
+- Roda Nama menggunakan senarai murid daripada kelas sedia ada, dengan kesan bunyi, mod tanpa ulangan dan tetapan semula pilihan.
+- Pembahagian Kumpulan menyediakan mod rawak dan mengikut turutan serta hasil kumpulan yang seimbang.
+- Penjaga Suasana Kelas menyediakan enam haiwan, Bouncy Ball, Lampu Isyarat, Cuaca Kelas dan Meter Suara. Mikrofon hanya mengukur tahap bunyi; tiada audio dirakam atau disimpan. Ambang boleh dilaraskan dan bacaan asas boleh ditetapkan.
+- Dadu Interaktif menyediakan mod nombor, warna, tugasan dan aksi dengan animasi serta bunyi.
+- Isyarat Fokus menyediakan arahan visual terbina dalam, arahan tersuai dan frasa panggilan-respons yang boleh diubah.
+- Semua alat responsif untuk paparan komputer, tablet dan telefon. Alat yang menggunakan nama mengambil senarai murid daripada kelas dalam Rekod PBD.
