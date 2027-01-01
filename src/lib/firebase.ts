@@ -3,6 +3,8 @@ import { createUserWithEmailAndPassword, getAuth, onAuthStateChanged, signInWith
 import { collection, doc, getDocs, getFirestore, setDoc, writeBatch, type Firestore } from 'firebase/firestore';
 import type { AppData } from './types';
 
+const APP_NAME = 'rph-smart-user-app';
+
 export type FirebaseWebConfig = {
   apiKey: string;
   authDomain: string;
@@ -74,7 +76,7 @@ try {
 
 const collections = [
   ['rph', 'rph'], ['koko', 'koko'], ['journals', 'journals'],
-  ['classes', 'pbdClasses'], ['events', 'calendarEvents'], ['templates', 'templates'], ['referenceDocs', 'referenceDocs'],
+  ['classes', 'pbdClasses'], ['events', 'calendarEvents'], ['templates', 'templates'], ['referenceDocs', 'referenceDocs'], ['workSamples', 'workSamples'],
 ] as const;
 
 export async function loadCloudData(uid: string): Promise<Partial<AppData> | null> {

@@ -87,3 +87,13 @@ Publish the included `firestore.rules` to each teacher's own Firebase project. T
 **Idea aktiviti RPH:** pada editor RPH, tambah pautan inspirasi atau gambar. Gemini boleh menganalisis gambar yang dimuat naik. Pautan disertakan sebagai rujukan teks; kandungan laman web tidak diambil secara automatik.
 
 Ciri data baharu disimpan bersama workspace setempat dan disegerakkan melalui Firebase apabila log masuk. Pastikan Firestore Rules yang dibekalkan dalam pakej ini dipasang pada projek Firebase anda.
+
+## Kemas kini V1.5 — Kalendar KPM & Hasil Kerja Murid
+
+- Kalendar memaparkan cuti penggal KPM 2027 secara automatik mengikut negeri dan Kumpulan A/B.
+- Cuti umum utama, cuti tambahan perayaan KPM dan beberapa cuti negeri/perayaan wilayah dipaparkan dengan kategori warna berbeza.
+- Modul Rekod PBD mempunyai ruang Hasil Kerja Murid untuk memuat naik imej, mengaitkannya dengan kelas dan murid tertentu atau menyimpannya sebagai bahan umum.
+- Imej dikecilkan sebelum disimpan. Untuk akaun Firebase, koleksi `workSamples` turut disegerakkan; kemas kini `firestore.rules` diperlukan jika rules lama digunakan.
+- Tahun cuti yang dimasukkan secara automatik dalam versi ini ialah 2027. Tarikh cuti tertakluk kepada pengumuman rasmi kerajaan dan perubahan takwim.
+
+Rujukan takwim: Kalendar Akademik Tahun 2027, Kementerian Pendidikan Malaysia, Lampiran A, B dan C: https://www.kabinet.gov.my/storage/2026/12/Kalendar-Akademik-Tahun-2027.pdf
