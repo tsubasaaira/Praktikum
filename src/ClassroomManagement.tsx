@@ -52,6 +52,30 @@ function readClassroomPrefs(): Record<string, any> { try { return JSON.parse(loc
 function fmt(seconds: number) { const m = Math.floor(seconds / 60); const s = seconds % 60; return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`; }
 
 export default function ClassroomManagement({ classes }: { classes: PbdClass[] }) {
+  function AnimalFace({
+  id,
+  state
+}: {
+  id: string;
+  state: 'sleep' | 'wake' | 'roar';
+}) {
+  const faces: Record<string, string> = {
+    lion: '🦁',
+    elephant: '🐘',
+    panda: '🐼',
+    rabbit: '🐰',
+    dino: '🦖',
+    tiger: '🐯'
+  };
+
+  return (
+    <div className={`animal-face-${state}`}>
+      <span style={{ fontSize: '100px' }}>
+        {faces[id] || '🐯'}
+      </span>
+    </div>
+  );
+}
   const [active, setActive] = useState<ToolId>('timer');
   const prefs = useMemo(() => readClassroomPrefs(), []);
   const [classId, setClassId] = useState(classes[0]?.id || '');
