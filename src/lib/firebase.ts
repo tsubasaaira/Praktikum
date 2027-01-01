@@ -12,6 +12,8 @@ export type FirebaseWebConfig = {
   appId: string;
 };
 
+const APP_NAME = 'rph-smart-user-app';
+
 const BUILT_IN_FIREBASE_CONFIG: FirebaseWebConfig = {
   apiKey: 'AIzaSyA7PS-Z4YP8TLqBOsgVGdaqtrSb-XzGKb4',
   authDomain: 'rph-smart-praktikum.firebaseapp.com',
